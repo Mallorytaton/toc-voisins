@@ -1273,12 +1273,13 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     /** Plusieurs façons de jouer la même bille (devant sa maison) : le joueur choisit */
     ways?: Way[];
   }
-  const decide = (opts: Move[], ms: Move[]): { chosen: Move | null; ways: Way[] } => {
+  /** discard : la défausse, quand elle est permise (tous les coups de la main sont facultatifs). */
+  const decide = (opts: Move[], discard: Move | undefined): { chosen: Move | null; ways: Way[] } => {
     const by: Partial<Record<Way, Move>> = {
       home: opts.find((m) => !isLap(m) && !leavesHome(view, m)), lap: opts.find((m) => isLap(m)), out: opts.find((m) => leavesHome(view, m)),
     };
     // La défausse n'est permise que si tous les coups sont facultatifs (refaire un tour, ressortir de sa maison).
-    if (by.lap || by.out) by.discard = ms.find((m) => m.kind === 'discard');
+    if (by.lap || by.out) by.discard = discard;
     const ways = (['home', 'lap', 'out', 'discard'] as const).filter((w) => by[w]);
     if (ways.length <= 1) return { chosen: ways.length ? by[ways[0]]! : null, ways: [] };
     return { chosen: way && by[way] ? by[way]! : null, ways };
@@ -1384,9 +1385,12 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     ms = ms.filter((m) => !isRescue(m));
     if (!ms.length) return empty;
     if (ms.every((m) => m.kind === 'discard')) return { ...empty, moves: ms, chosen: ms.find((m) => m.card === card) ?? ms[0] };
+    // La défausse permise parce qu'il ne reste que des coups facultatifs : gardée de côté, pour la proposer aussi
+    // avec le 7 et avec le Joker (une fois sa valeur choisie, ses coups ne la contiennent plus).
+    const discard = ms.find((m) => m.kind === 'discard');
     let jokerValues: Rank[] = [];
     if (rankOf(card) === 'X') {
-      const vals = new Set(ms.map((m) => (m.kind === 'discard' ? 'A' : m.as)));
+      const vals = new Set(ms.flatMap((m) => (m.kind === 'discard' ? [] : [m.as])));
       jokerValues = JOKER_ORDER.filter((r) => vals.has(r));
       if (jokerAs === null && jokerValues.length === 1) jokerAs = jokerValues[0];
       if (jokerAs === null) return { ...empty, moves: ms, jokerValues };
@@ -1398,6 +1402,10 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     play.forEach((m) => (m.kind === 'seven' ? m.parts.forEach((p) => add(p.pawn)) : add(m.pawn)));
     if (!pick && cands.length === 1) pick = cands[0];
     if (play[0]?.kind === 'seven') {
+      // Le 7 ne peut que faire refaire un tour, et rien d'autre ne se joue : comme avec les autres cartes, le joueur
+      // choisit d'abord entre refaire un tour et défausser (refaire un tour n'est jamais obligatoire).
+      if (discard && way !== 'lap')
+        return { moves: ms, chosen: way === 'discard' ? discard : null, cands, targets: [], jokerValues, ways: ['lap', 'discard'], seven: null };
       const sv = planSeven(play.filter((m): m is SevenMove => m.kind === 'seven'));
       const chosen = sv.left ? null
         : play.find((m) => m.kind === 'seven' && m.parts.length === chain.length && m.parts.every((q, k) => samePart(q, chain[k]))) ?? null;
@@ -1411,7 +1419,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
       const chosen = target ? mine.find((m) => m.kind === 'swap' && sameRef(m.target, target!)) ?? null : null;
       return { moves: ms, chosen, cands, targets, jokerValues, seven: null };
     }
-    const { chosen, ways } = decide(mine, ms);
+    const { chosen, ways } = decide(mine, discard);
     return { moves: ms, chosen, cands, targets: [], jokerValues, ways, seven: null };
   };
 
@@ -1657,6 +1665,8 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
       pick = m.pawn;
       if (m.kind === 'swap') target = m.target;
     }
+    // Devant ou dans sa maison, l'astuce a déjà choisi sa façon de jouer : le coup proposé est prêt.
+    if (m.kind === 'step' || m.kind === 'seven') way = isLap(m) ? 'lap' : leavesHome(view, m) ? 'out' : 'home';
     const after = applyMove(view, m);
     const victims = [...new Set(after.lastCaptures.filter((c) => teamOf(N, c.s) !== teamOf(N, me)).map((c) => nameOf(c.s)))];
     const home = m.kind !== 'seven' && inHome(N, after.pawns[m.pawn.s][m.pawn.i].p) && !inHome(N, view.pawns[m.pawn.s][m.pawn.i].p);

@@ -155,6 +155,16 @@ export class LocalGame implements GameSource {
     setTimeout(() => this.dealNow(), 300);
   }
 
+  /** Essais automatisés (?debug) : pose une situation précise sur la partie (billes, mains, tour), sans animation. */
+  pose(change: (st: GameState) => void) {
+    clearTimeout(this.timer);
+    const prev = this.state;
+    const next = cloneState(prev);
+    change(next);
+    this.state = { ...next, v: prev.v + 1 };
+    this.subs.forEach((cb) => cb(prev, true));
+  }
+
   leave() {
     clearTimeout(this.timer);
     this.subs.clear();

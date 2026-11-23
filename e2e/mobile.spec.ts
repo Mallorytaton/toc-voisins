@@ -1,4 +1,4 @@
-import { type Page, expect, test } from '@playwright/test';
+import { type BrowserContext, type Page, expect, test } from '@playwright/test';
 import { HAPTICS } from '../src/ui/haptics';
 
 const PROFILE = { nick: 'Frédo', char: 'tuque', color: 'coral', level: 1, xp: 0, tokens: 0, friendCode: 'FREDO#2741' };
@@ -25,6 +25,57 @@ function watchErrors(page: Page) {
 async function expectNoSideScroll(page: Page) {
   const over = await page.evaluate(() => document.scrollingElement!.scrollWidth - window.innerWidth);
   expect(over).toBeLessThanOrEqual(1);
+}
+
+/** La partie en cours, telle que l'expose ?debug (src/main.ts). */
+interface DebugGame {
+  state: { hands: string[][]; pawns: { p: number; fresh: boolean }[][]; turn: number; phase: string; variants: Record<string, unknown>; passed: boolean[]; log: { text: string }[] };
+  pose(change: (st: DebugGame['state']) => void): void;
+}
+/** La main du joueur (place 0) et la progression de chaque bille, lues dans la partie en cours. */
+const gameNow = (page: Page) => page.evaluate(() => {
+  const st = (window as unknown as { __toc: { game(): DebugGame } }).__toc.game().state;
+  return { hand: st.hands[0], pawns: st.pawns.map((row) => row.map((pw) => pw.p)), log: st.log.map((e) => e.text) };
+});
+
+/** Ouvre une partie à 4 contre les robots, jusqu'au premier tour du joueur (avec ?debug, pour y poser une situation). */
+async function openLocalGame(page: Page, context: BrowserContext) {
+  await page.addInitScript((p) => localStorage.setItem('toc.profile', JSON.stringify(p)), PROFILE);
+  await page.goto('./?debug#/accueil');
+  await expect(page.getByText('Salut Frédo !')).toBeVisible();
+  await context.setOffline(true);
+  await page.getByRole('button', { name: /Nouvelle partie/ }).click();
+  await page.getByRole('button', { name: 'Créer une salle · 4 joueurs' }).click();
+  await page.getByRole('button', { name: 'Compléter avec des robots' }).click();
+  await page.getByRole('button', { name: 'Lancer la partie' }).click();
+  await expect(page.locator('.game')).toBeVisible({ timeout: 10_000 });
+  const hint = page.locator('.g-hint b');
+  await expect(hint).toHaveText('Échange', { timeout: 10_000 });
+  await page.locator('.hand .pcard').first().click({ force: true });
+  await page.getByRole('button', { name: 'Donner' }).click();
+  await expect(hint).toHaveText('À toi, Frédo !', { timeout: 20_000 });
+}
+
+/**
+ * Pose une situation : c'est au joueur (place 0) de jouer, avec cette main et ces billes sur le plateau
+ * ({ 'place.bille': progression } ; les autres billes retournent en réserve).
+ */
+async function pose(page: Page, hand: string[], pawns: Record<string, number>, variants: Record<string, unknown> = {}) {
+  await page.evaluate(({ hand, pawns, variants }) => {
+    (window as unknown as { __toc: { game(): DebugGame } }).__toc.game().pose((st) => {
+      st.phase = 'play';
+      st.turn = 0;
+      Object.assign(st.variants, variants);
+      st.pawns = st.pawns.map((row) => row.map(() => ({ p: -1, fresh: false })));
+      for (const [k, p] of Object.entries(pawns)) {
+        const [s, i] = k.split('.').map(Number);
+        st.pawns[s][i] = { p, fresh: false };
+      }
+      st.hands = st.hands.map((h, s) => (s === 0 ? hand.slice() : h.length ? h : ['2C0']));
+      st.passed = st.passed.map(() => false);
+    });
+  }, { hand, pawns, variants });
+  await expect(page.locator('.g-hint b')).toHaveText('À toi, Frédo !', { timeout: 20_000 });
 }
 
 test('premier lancement : splash, présentation, perso, accueil', async ({ page }) => {
@@ -91,6 +142,31 @@ test('partie hors ligne contre les robots', async ({ page, context }) => {
   // Les robots enchaînent, puis la partie continue.
   await expect(page.locator('.g-top__turn')).not.toHaveText('À toi de jouer, Frédo', { timeout: 10_000 });
   await expectNoSideScroll(page);
+  expect(errors).toEqual([]);
+});
+
+test('le 7 qui ne peut que refaire un tour : on choisit entre le tour et la défausse', async ({ page, context }) => {
+  const errors = watchErrors(page);
+  await openLocalGame(page, context);
+  // Une seule bille dehors, sur le trou d'entrée de sa maison : avec 7 pas elle dépasserait le fond.
+  await pose(page, ['7S0'], { '0.0': 63 });
+  await page.locator('.hand .pcard').first().click({ force: true });
+  const choice = page.locator('.pop--choice:not([hidden]) button');
+  await expect(choice).toHaveText(['Refaire un tour', 'Défausser ma main']);
+  // Rien n'est joué d'office : pas de bouton tant que le joueur n'a pas choisi.
+  await expect(page.locator('.g-play:not([hidden])')).toHaveCount(0);
+  await choice.filter({ hasText: 'Défausser ma main' }).click();
+  await page.getByRole('button', { name: 'Défausser', exact: true }).click();
+  await expect.poll(async () => (await gameNow(page)).hand.length).toBe(0);
+  // La bille n'a pas bougé : elle n'a pas refait de tour.
+  expect((await gameNow(page)).pawns[0][0]).toBe(63);
+
+  // Même situation, l'autre choix : la bille dépasse sa maison et repart pour un tour (7 pas : le départ, puis 6 trous).
+  await pose(page, ['7S0'], { '0.0': 63 });
+  await page.locator('.hand .pcard').first().click({ force: true });
+  await choice.filter({ hasText: 'Refaire un tour' }).click();
+  await page.getByRole('button', { name: 'Jouer !' }).click();
+  await expect.poll(async () => (await gameNow(page)).pawns[0][0]).toBe(6);
   expect(errors).toEqual([]);
 });
 
