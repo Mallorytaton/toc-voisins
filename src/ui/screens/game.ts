@@ -3,7 +3,11 @@ import type { GameSource, RematchVote, TableMsg } from '../../app/game-source';
 import { draftProfile } from '../../app/profile';
 import { noteCapture, rivalOf } from '../../app/rivaux';
 import {
-  type Card, type GameState, type Move, type PawnRef, type Rank, type SevenPart, HOME_SIZE, applyMove, botMove, homeEntry, homeIndex, inHome, isLap, isRescue, leavesHome, legalMovesFor, occupant, partner, rankOf, rescuePawn, sameRef, squareOf, stepForward, teamOf, trackLen, DEAL_CYCLE, decksFor,
+  type Column, type Option, type SevenMove, type Share, LETTERS, canAdd, canReach, canWalk, lapChoices, optionsWith, pawnKey, pickOption, sevenOptions, sevenPawns,
+  splitTable, stepsOf,
+} from '../../app/seven';
+import {
+  type Card, type GameState, type Move, type PawnRef, type Rank, HOME_SIZE, applyMove, botMove, homeEntry, homeIndex, inHome, isLap, isRescue, leavesHome, legalMovesFor, partner, rankOf, rescuePawn, sameRef, stepForward, teamOf, trackLen, DEAL_CYCLE, decksFor,
 } from '../../engine';
 import { type Fx, playFx } from '../board/fx';
 import { FLAT, SEATED, type Tilt, armOf, geom, pawnXY, planeShift, projector, seatedAvs, shiftCss, tilted, trackIndex } from '../board/geom';
@@ -50,12 +54,6 @@ const r1 = (n: number) => Math.round(n * 10) / 10;
 const key = (r: PawnRef) => `${r.s}.${r.i}`;
 const JOKER_ORDER: Rank[] = ['A', 'K', 'Q', 'J', '10', '9', '8', '7', '6', '5', '4', '3', '2'];
 const RANK_SHORT: Partial<Record<Rank, string>> = { K: 'R', Q: 'D', J: 'V' };
-/** Petits pictos du partage du 7 : maison, refaire un tour, bille prise. */
-const SV_ICONS = {
-  home: '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1.3 1 5.7h1.5v5h2.7V7.9h1.6v2.8h2.7v-5H11Z" fill="currentColor"/></svg>',
-  lap: '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M9.7 6.5A3.8 3.8 0 1 1 8.6 3.1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M9.5 1v2.8H6.7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-  cap: '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 .4 7.3 3.9 11 3.4 8.6 6.2 10.6 9.4 7 8.6 6 12 5 8.6 1.4 9.4 3.4 6.2 1 3.4 4.7 3.9Z" fill="currentColor"/></svg>',
-};
 /** Trous de la maison, du bout du bras vers le centre */
 const HOME_HOLES = ['1er trou', '2e trou', '3e trou', 'fond'];
 
@@ -72,9 +70,9 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
   let felt = { on: false, mine: false };
   /** Un instant du coup animé : pour celui qui le joue, et (also) pour celui dont une bille est concernée. */
   const feel = (name: Haptic, also = false) => { if (felt.on && (felt.mine || also)) haptic(name); };
-  /** iPhone : le tic du toucher sous chaque bouton redessiné avec la partie (arrivées du 7, choix, manette). */
+  /** iPhone : le tic du toucher sous chaque bouton redessiné avec la partie (tableau du 7, choix, manette). */
   const equip = () => {
-    if (canTick()) for (const box of [ghostLayer, choicePop, padPanel]) box.querySelectorAll<HTMLElement>('button').forEach((b) => tickUnder(b));
+    if (canTick()) for (const box of [svPanel, choicePop, padPanel]) box.querySelectorAll<HTMLElement>('button').forEach((b) => tickUnder(b));
   };
   // Plateau peint (boutique, à 4) : la photo du plateau, tournée pour que sa couleur soit en bas.
   const pg = !watching && N === 4 && lookOf(draftProfile().look).plateau === 'peint' ? paintedGeom(SEAT_COLORS[4][me]) : null;
@@ -915,7 +913,8 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
   const hintS = h('span');
   // « Une astuce ? » : propose un bon coup (le robot le choisit) sans le jouer à la place du joueur.
   const tipBtn = tickUnder(h('button', { class: 'g-tip', type: 'button', onclick: () => suggest() }, 'Une astuce ?'));
-  const resetSeven = tickUnder(h('button', { class: 'g-tip', type: 'button', onclick: () => { tap('touche'); chain = []; pick = null; render(); } }, 'Recommencer le partage'));
+  // Pliant : pendant un 7, son tableau de partage prend la place des cartes ; ce lien les ramène.
+  const changeCard = tickUnder(h('button', { class: 'g-tip', type: 'button', hidden: true, onclick: () => { tap('touche'); clearSel(); render(); } }, 'Changer de carte'));
   const playBtn = tickUnder(button('Jouer !', 'primary', () => commit()));
   playBtn.classList.add('g-play');
   // Initiation : Toc, la mascotte, remplace la bulle d'émotes et réagit à chaque leçon.
@@ -930,8 +929,10 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     coach.classList.add('g-coach--pop');
   };
   if (src.initiation) setCoach('content');
-  const hintEl = h('div', { class: 'g-hint', 'aria-live': 'polite' }, hintT, hintS, tipBtn, resetSeven);
-  const actions = h('div', { class: 'g-actions' }, src.initiation ? coach : emoteBtn, hintEl, playBtn);
+  const hintEl = h('div', { class: 'g-hint', 'aria-live': 'polite' }, hintT, hintS, tipBtn, changeCard);
+  // Le 7 : son tableau de partage et ses choix, sous la consigne (jamais sur le plateau).
+  const svPanel = h('div', { class: 'sv', hidden: true });
+  const actions = h('div', { class: 'g-actions' }, src.initiation ? coach : emoteBtn, hintEl, playBtn, svPanel);
   const hand = h('div', { class: 'hand' });
   /** Étoile jaune derrière la carte choisie */
   const handHalo = h('div', { class: 'hand__halo', 'aria-hidden': 'true', hidden: true });
@@ -1132,8 +1133,9 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
       pliTete.append(gTop, roundEl);
       pliPlateau.append(frame);
       pliRecit.append(...(src.initiation ? [coach] : []), hintEl);
-      pliActions.append(tipBtn, resetSeven, playBtn);
-      pliCartes.append(hand);
+      pliActions.append(tipBtn, changeCard, playBtn);
+      pliCartes.append(hand, svPanel);
+      hand.style.translate = '';
       pliMain.append(choicePop);
       stageTop.append(fxScreen, toastBox);
       if (!src.initiation) pliPuces.append(emoteBtn, emotePop);
@@ -1152,8 +1154,8 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     pli.style.top = pli.style.height = '';
     root.prepend(frame);
     stage.append(gTop, roundEl, fxScreen, toastBox, emotePop, choicePop);
-    hintEl.append(tipBtn, resetSeven);
-    actions.append(src.initiation ? coach : emoteBtn, hintEl, playBtn);
+    hintEl.append(tipBtn, changeCard);
+    actions.append(src.initiation ? coach : emoteBtn, hintEl, playBtn, svPanel);
     pliBavards.append(pliBoite, pliPuces, pliSaisie);
     for (const p of ['width', 'height', 'left', 'top', '--hk']) hand.style.removeProperty(p);
     handHalo.style.top = '';
@@ -1196,6 +1198,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     if (changed) filOpen = false;
     syncFoldTab();
     fitHand();
+    fitSeven();
     const cw = pliPlateau.clientWidth, ch = pliPlateau.clientHeight;
     if (!cw || !ch) return;
     const R = foldRegion();
@@ -1224,8 +1227,13 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
   let jokerAs: Rank | null = null;
   let pick: PawnRef | null = null;
   let target: PawnRef | null = null;
-  /** Partage du 7 en cours : les mouvements déjà choisis, dans l'ordre où ils seront joués. */
-  let chain: SevenPart[] = [];
+  // Le partage du 7 (src/app/seven.ts) : le joueur donne des pas à des billes, jamais un ordre de jeu.
+  /** Les billes du partage, quand il y en a plus de deux à départager (sinon elles y sont toutes d'office). */
+  let svSel: PawnRef[] = [];
+  /** Les pas donnés à chaque bille (« place.bille » → pas) ; vide tant que rien n'est choisi. */
+  let svSteps = new Map<string, number>();
+  /** Les billes à qui le joueur fait refaire un tour au lieu de rentrer. */
+  let svLaps = new Set<string>();
   /** Explication de l'astuce affichée tant que sa sélection est en place. */
   let tip: string | null = null;
   /**
@@ -1234,7 +1242,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
    */
   type Way = 'home' | 'lap' | 'out' | 'discard';
   let way: Way | null = null;
-  const clearSel = () => { sel = null; sel2 = null; jokerAs = null; pick = null; target = null; chain = []; tip = null; way = null; };
+  const clearSel = () => { sel = null; sel2 = null; jokerAs = null; pick = null; target = null; svSel = []; svSteps = new Map(); svLaps = new Set(); tip = null; way = null; };
 
   const myHand = () => (watching ? [] : view.hands[me] ?? []);
   const myTurn = () => !watching && !busy && view.phase === 'play' && view.turn === me;
@@ -1243,24 +1251,26 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
   /** Sortie de secours permise à ce tour : deux donnes sans bille sortie, et toujours aucune carte pour sortir. */
   const rescueOn = () => myTurn() && !!rescuePawn(view);
 
-  /** Une arrivée possible d'une bille pendant le partage du 7. */
-  interface SevenDest {
-    part: SevenPart;
-    /** Progression d'arrivée */
-    p: number;
-    kind: 'track' | 'home' | 'lap';
-    /** Place de la bille prise à l'arrivée, -1 si aucune */
-    victim: number;
-  }
+  /** Ce que l'écran montre pour un 7 : les billes jouables, celles du partage, et le partage choisi. */
   interface SevenPlan {
-    /** Billes qui peuvent commencer le partage */
-    firsts: PawnRef[];
-    /** Billes qui peuvent prendre les pas restants */
-    next: PawnRef[];
-    /** Arrivées à toucher : celles de la bille choisie, ou l'autre façon de jouer la dernière bille */
-    dests: SevenDest[];
-    /** Pas encore à placer */
+    /** Toutes les façons de jouer ce 7, une par partage */
+    options: Option[];
+    /** Les billes jouables, dans l'ordre de leurs lettres (A, B, C…) */
+    pawns: PawnRef[];
+    /** Les billes du partage en cours, dans l'ordre de leurs lettres : la première a la ligne blanche, la seconde la ligne noire */
+    sel: PawnRef[];
+    /** Deux billes : le tableau de partage (une colonne par façon de partager) */
+    cols: Column[] | null;
+    /** Variante, trois billes ou plus : les pas se donnent un à un */
+    steppers: boolean;
+    /** Pas encore donnés (variante) */
     left: number;
+    /** Les partages qui donnent les pas choisis : plusieurs quand une bille peut rentrer ou refaire un tour */
+    same: Option[];
+    /** Le partage choisi, prêt à jouer */
+    option: Option | null;
+    /** Les billes du partage choisi qui ont le choix entre rentrer et refaire un tour */
+    choices: PawnRef[];
   }
   interface Plan {
     moves: Move[];
@@ -1286,90 +1296,160 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
   };
   const empty: Plan = { moves: [], chosen: null, cands: [], targets: [], jokerValues: [], seven: null };
 
-  // ---------- Partage du 7 : on touche la bille, puis la case où elle arrive ----------
-  type SevenMove = Extract<Move, { kind: 'seven' }>;
-  const samePart = (a: SevenPart, b: SevenPart) => sameRef(a.pawn, b.pawn) && a.steps === b.steps && !!a.lap === !!b.lap;
-  const partOf = (o: SevenPart): SevenPart => (o.lap ? { pawn: o.pawn, steps: o.steps, lap: true } : { pawn: o.pawn, steps: o.steps });
-  const uniqRefs = (rs: PawnRef[]) => rs.filter((r, k) => rs.findIndex((x) => sameRef(x, r)) === k);
-  /** Où arrive une bille du 7, et ce qu'elle y fait. */
-  const sevenDest = (o: SevenPart): SevenDest => {
-    const ps = walk(view.pawns[o.pawn.s][o.pawn.i].p, o.steps, !!o.lap);
-    const p = ps[ps.length - 1];
-    const hit = p >= 0 && p < L ? occupant(N, view.pawns, squareOf(N, o.pawn.s, p), o.pawn) : null;
-    return { part: partOf(o), p, kind: inHome(N, p) ? 'home' : o.lap ? 'lap' : 'track', victim: hit ? hit.s : -1 };
-  };
-  const planSeven = (sevens: SevenMove[]): SevenPlan & { cands: PawnRef[] } => {
-    const withPre = (pre: SevenPart[]) => sevens.filter((m) => pre.every((q, k) => !!m.parts[k] && samePart(m.parts[k], q)));
-    /** Mouvements possibles juste après `pre` (sans doublon). */
-    const optsAt = (pre: SevenPart[]) => {
-      const out: SevenPart[] = [];
-      for (const m of withPre(pre)) {
-        const o = m.parts[pre.length];
-        if (o && !out.some((x) => samePart(x, o))) out.push(o);
-      }
-      return out;
-    };
-    if (chain.length && !withPre(chain).length) chain = [];
-    // Un seul partage possible : il est déjà prêt.
-    if (!chain.length && sevens.length === 1) {
-      chain = sevens[0].parts.map(partOf);
-      pick = null;
+  // ---------- Partage du 7 : le tableau de partage ----------
+  // Pendant un 7, chaque bille jouable porte une lettre (une lettre ne se confond pas avec un nombre de pas). Avec deux
+  // billes, un tableau montre toutes les façons de partager les 7 pas, une colonne par façon : en haut (ligne blanche)
+  // les pas de la première, en bas (ligne noire) ceux de la seconde ; on touche la colonne voulue. Aucun geste n'est
+  // interprété : la consigne dit en toutes lettres ce que fera chaque bille, et c'est ce que le moteur jouera
+  // (src/app/seven.ts). Le tableau est sous la consigne, jamais sur le plateau, qui reste entier sous les yeux.
+  /** Le haut de la main dans la scène (.hand, game.css) : elle descend sous le tableau du 7 quand il s'affiche. */
+  const HAND_Y = 538;
+  /** Les façons de jouer le 7 choisi, calculées une fois par situation. */
+  let svCache: { id: string; options: Option[] } | null = null;
+  /** Deux billes au plus dans un partage, sauf variante. */
+  const sevenMax = () => (view.variants.sevenAnyPawns ? Infinity : 2);
+  /** La lettre d'une bille pendant un 7. */
+  const letterOf = (sv: SevenPlan, r: PawnRef) => LETTERS[sv.pawns.findIndex((x) => sameRef(x, r))] ?? '';
+  /** La ligne d'une bille dans le partage (0 : blanche, 1 : noire…), -1 si elle n'en fait pas partie. */
+  const rowOf = (sv: SevenPlan, r: PawnRef) => sv.sel.findIndex((x) => sameRef(x, r));
+  /** id : ce qui change la liste des coups (l'état de la partie, la carte, la valeur du Joker). */
+  const planSeven = (id: string, sevens: SevenMove[]): SevenPlan => {
+    if (svCache?.id !== id) svCache = { id, options: sevenOptions(view, sevens) };
+    const options = svCache.options;
+    const pawns = sevenPawns(view, options);
+    // Une ou deux billes jouables, ou une seule façon de jouer : rien à départager, elles sont toutes dans le partage.
+    const sel = pawns.length <= 2 || options.length === 1 ? pawns : pawns.filter((r) => svSel.some((x) => sameRef(x, r)));
+    svSel = sel;
+    // Une seule façon de jouer ce 7 : elle est déjà choisie.
+    if (options.length === 1) svSteps = new Map(options[0].shares.map((sh) => [pawnKey(sh.pawn), sh.steps]));
+    let cols: Column[] | null = null, steppers = false, left = 0, same: Option[] = [];
+    if (sel.length === 1) same = optionsWith(options, sel, new Map([[pawnKey(sel[0]), 7]]));
+    else if (sel.length === 2) {
+      cols = splitTable(options, sel[0], sel[1]);
+      const open = cols.filter((c) => c.options.length);
+      // Une seule colonne possible : elle est déjà choisie.
+      if (open.length === 1) svSteps = new Map([[pawnKey(sel[0]), open[0].a], [pawnKey(sel[1]), open[0].b]]);
+      same = svSteps.size ? optionsWith(options, sel, svSteps) : [];
+      if (!same.length) svSteps = new Map();
+    } else if (sel.length > 2) {
+      steppers = true;
+      left = 7 - sel.reduce((a, r) => a + (svSteps.get(pawnKey(r)) ?? 0), 0);
+      same = left === 0 ? optionsWith(options, sel, svSteps) : [];
     }
-    const left = 7 - chain.reduce((a, q) => a + q.steps, 0);
-    const firsts = uniqRefs(sevens.map((m) => m.parts[0].pawn));
-    const next = left > 0 && chain.length ? uniqRefs(optsAt(chain).map((o) => o.pawn)) : [];
-    let raw: SevenPart[] = [];
-    if (left > 0 && pick) raw = optsAt(chain).filter((o) => sameRef(o.pawn, pick!));
-    else if (!left && chain.length) {
-      // Partage complet : l'autre façon de jouer la dernière bille (rentrer ou refaire un tour) reste à toucher.
-      const last = chain[chain.length - 1];
-      raw = optsAt(chain.slice(0, -1)).filter((o) => sameRef(o.pawn, last.pawn) && o.steps === last.steps && !samePart(o, last));
+    const option = pickOption(same, svLaps);
+    // Ce qui est affiché est ce qui sera joué : les tours retenus sont ceux du partage choisi.
+    svLaps = new Set(option ? option.shares.filter((sh) => sh.lap).map((sh) => pawnKey(sh.pawn)) : []);
+    return { options, pawns, sel, cols, steppers, left, same, option, choices: option ? lapChoices(same) : [] };
+  };
+
+  /** « la bille de Coco », « ta bille B »… : une bille renvoyée en réserve, dite au joueur. */
+  const hitName = (sv: SevenPlan, v: PawnRef) => {
+    if (v.s === me) return sv.sel.length > 1 && rowOf(sv, v) >= 0 ? `ta bille ${letterOf(sv, v)}` : 'ta propre bille';
+    return `la bille ${deNom(nameOf(v.s))}` + (v.s === partner(N, me) ? ', ton partenaire' : '');
+  };
+  /** Ce que fait une bille du partage, en toutes lettres : « avance de 3 et rentre au 2e trou ». */
+  const shareWords = (sv: SevenPlan, sh: Share) => {
+    const hole = sh.kind === 'home' && sh.to >= 0 ? HOME_HOLES[homeIndex(N, sh.to)] : '';
+    const bits = [hole && inHome(N, sh.from) ? `avance de ${sh.steps} dans sa maison, jusqu’au ${hole}` : `avance de ${sh.steps}`];
+    if (hole && !inHome(N, sh.from)) bits.push(`rentre au ${hole}`);
+    if (sh.kind === 'lap') bits.push('refait un tour');
+    if (sh.hits.length) bits.push(`renvoie ${sh.hits.map((v) => hitName(sv, v)).join(' et ')}`);
+    // Renvoyée par l'autre bille du partage (elles arrivent sur la même case, ou l'une dépasse l'autre).
+    if (sh.to < 0) bits.push('repart en réserve');
+    return bits.length > 1 ? `${bits.slice(0, -1).join(', ')} et ${bits[bits.length - 1]}` : bits[0];
+  };
+  /** La pastille d'une bille du partage : sa lettre, sur la couleur de sa ligne (et la bille elle-même, dans le tableau). */
+  const whoTile = (sv: SevenPlan, r: PawnRef, mini = false) =>
+    h('span', { class: `sv-qui sv-qui--r${rowOf(sv, r)}` + (mini ? ' sv-qui--mini' : '') }, mini ? null : bille(SEAT_COLORS[N][r.s], { size: 15 }), h('b', null, letterOf(sv, r)));
+  /** La consigne d'un partage choisi : une ligne par bille, « A avance de 3 et rentre au 2e trou. » */
+  const shareLines = (sv: SevenPlan, o: Option): HTMLElement[] => sv.sel.map((r) => {
+    const sh = o.shares.find((x) => sameRef(x.pawn, r));
+    const what = sh ? shareWords(sv, sh) : 'ne bouge pas';
+    // Une seule bille jouable : pas de lettre, on parle d'elle directement.
+    if (sv.pawns.length === 1) return h('span', { class: 'sv-ligne' }, `${r.s === me ? 'Ta bille' : `La bille ${deNom(nameOf(r.s))}`} ${what}.`);
+    return h('span', { class: 'sv-ligne' }, whoTile(sv, r, true), ` ${what}.`);
+  });
+
+  /** Le tableau de partage entre deux billes : une colonne par façon de partager les 7 pas. */
+  const tableEl = (sv: SevenPlan) => {
+    const [a, b] = sv.sel, o = sv.option;
+    /** Les deux billes, l'une au-dessus de l'autre : à gauche du tableau (et de sa seconde rangée, quand sa case est étroite). */
+    const who = (bis = false) => h('div', { class: 'sv-tab__qui' + (bis ? ' sv-tab__qui--bis' : ''), 'aria-hidden': 'true' }, whoTile(sv, a), whoTile(sv, b));
+    return h('div', { class: 'sv-tab', role: 'radiogroup', 'aria-label': `Partage des 7 pas entre la bille ${letterOf(sv, a)} et la bille ${letterOf(sv, b)}` },
+      who(),
+      ...sv.cols!.flatMap((c, k) => {
+        const on = !!o && stepsOf(o, a) === c.a && stepsOf(o, b) === c.b;
+        return [k === 4 ? who(true) : null, h('button', {
+          class: 'sv-col' + (on ? ' sv-col--on' : ''), type: 'button', role: 'radio', 'aria-checked': String(on), 'aria-disabled': c.options.length ? undefined : 'true',
+          'aria-label': `${letterOf(sv, a)} : ${c.a} pas, ${letterOf(sv, b)} : ${c.b} pas${c.options.length ? '' : ' (impossible ici)'}`,
+          onclick: () => onColumn(sv, c),
+        }, h('b', null, c.a), h('i', null, c.b))];
+      }));
+  };
+  /** Variante (trois billes ou plus) : les pas se donnent un à un, bille par bille. */
+  const steppersEl = (sv: SevenPlan) => h('div', { class: 'sv-pas' },
+    ...sv.sel.map((r) => {
+      const n = svSteps.get(pawnKey(r)) ?? 0;
+      const more = sv.left > 0 && canReach(sv.options, sv.sel, new Map(svSteps).set(pawnKey(r), n + 1));
+      return h('div', { class: 'sv-pas__l' }, whoTile(sv, r),
+        h('button', { type: 'button', 'aria-label': `Un pas de moins pour ${letterOf(sv, r)}`, disabled: n <= 0, onclick: () => onStep(sv, r, -1) }, '−'),
+        h('b', { 'aria-label': `${letterOf(sv, r)} : ${n} pas` }, n),
+        h('button', { type: 'button', 'aria-label': `Un pas de plus pour ${letterOf(sv, r)}`, disabled: !more, onclick: () => onStep(sv, r, 1) }, '+'));
+    }),
+    h('span', { class: 'sv-pas__reste' }, sv.left > 0 ? `Encore ${sv.left} pas à donner` : sv.option ? 'Les 7 pas sont donnés' : 'Ce partage ne se joue pas'));
+  /** Une bille du partage devant sa maison : elle rentre (d'office), ou elle refait un tour. */
+  const waysEl = (sv: SevenPlan) => sv.choices.map((r) => {
+    const lap = svLaps.has(pawnKey(r));
+    const btn = (label: string, on: boolean, toLap: boolean) => h('button', { type: 'button', 'aria-pressed': String(on), onclick: () => onWay(r, toLap) }, label);
+    return h('div', { class: 'sv-way', role: 'group', 'aria-label': sv.sel.length > 1 ? `La bille ${letterOf(sv, r)}, devant sa maison` : 'Ta bille, devant sa maison' },
+      sv.sel.length > 1 ? whoTile(sv, r, true) : null, btn('Rentre à la maison', !lap, false), btn('Refait un tour', lap, true));
+  });
+  /** Le 7 ne peut que faire refaire un tour : le tour, ou la défausse (les mêmes mots qu'avec les autres cartes). */
+  const askEl = () => h('div', { class: 'chips sv-ask' }, ...(['lap', 'discard'] as const).map((w) =>
+    h('button', { type: 'button', 'aria-pressed': String(way === w), onclick: () => { tap('touche'); way = w; render(); } },
+      w === 'discard' && !view.variants.discardOne ? 'Défausser ma main' : WAY_LABEL[w])));
+  /** Le 7 à l'écran : sa question d'abord (un tour ou la défausse), puis le partage. null tant que la question n'a pas sa réponse. */
+  const sevenShown = (pl: Plan) => (pl.seven && (!pl.ways || way === 'lap') ? pl.seven : null);
+  const renderSeven = (pl: Plan) => {
+    const sv = sevenShown(pl);
+    const kids: HTMLElement[] = pl.seven && pl.ways ? [askEl()] : [];
+    if (sv?.cols) kids.push(tableEl(sv));
+    else if (sv?.steppers) kids.push(steppersEl(sv));
+    if (sv) kids.push(...waysEl(sv));
+    svPanel.replaceChildren(...kids);
+    svPanel.hidden = !kids.length;
+    root.classList.toggle('game--sept', kids.length > 0);
+    fitSeven();
+  };
+  /**
+   * Pliant : le tableau du 7 prend la place des cartes, centré sur leur case. Il peut déborder dans le vide qui l'entoure,
+   * jusqu'aux blocs voisins (la consigne au-dessus, les boutons ou le fil des coups dessous) ; au-delà, il rapetisse.
+   */
+  const fitSeven = () => {
+    svPanel.style.scale = '';
+    svPanel.classList.remove('sv--plat');
+    if (!fold || svPanel.hidden) return;
+    const zone = pliCartes.getBoundingClientRect(), mid = (zone.top + zone.bottom) / 2, box = pliMain.getBoundingClientRect();
+    let top = box.top, bottom = box.bottom;
+    for (const el of pliMain.children) {
+      const r = el.getBoundingClientRect();
+      // Seuls comptent les blocs au-dessus ou au-dessous de la case (pas ceux d'à côté, ni les fenêtres par-dessus).
+      if (el === pliCartes || el === choicePop || !r.height || r.right <= zone.left + 4 || r.left >= zone.right - 4) continue;
+      if (r.bottom <= mid) top = Math.max(top, r.bottom);
+      else if (r.top >= mid) bottom = Math.min(bottom, r.top);
     }
-    return { firsts, next, left, dests: raw.map(sevenDest), cands: uniqRefs([...firsts, ...next, ...chain.map((q) => q.pawn)]) };
-  };
-  /** Complète le partage tant qu'il n'y a pas de vrai choix : une seule arrivée, ou la seule bille qui peut finir. */
-  const settleSeven = () => {
-    for (let guard = 0; guard < 8; guard++) {
-      const sv = plan().seven;
-      if (!sv || !sv.left) return;
-      if (!pick) {
-        if (!chain.length || sv.next.length !== 1) return;
-        pick = sv.next[0];
-        continue;
-      }
-      const ds = sv.dests;
-      if (ds.length === 1) {
-        chain = [...chain, ds[0].part];
-        pick = null;
-        continue;
-      }
-      // Les pas restants finissent le 7 de plusieurs façons (rentrer ou refaire un tour) : la maison d'abord,
-      // l'autre façon reste à toucher sur le plateau.
-      if (chain.length && ds.length && ds.every((d) => d.part.steps === sv.left)) {
-        chain = [...chain, (ds.find((d) => d.kind !== 'lap') ?? ds[0]).part];
-        pick = null;
-      }
-      return;
+    const room = Math.max(zone.height + 14, 2 * Math.min(mid - top, bottom - mid) - 8);
+    const fits = () => Math.min(1, room / (svPanel.offsetHeight || 1), zone.width / (svPanel.offsetWidth || 1));
+    let k = fits();
+    // Case étroite et basse : sur deux rangées, le tableau rapetisserait trop pour se lire ; il reste sur une seule.
+    if (k < 0.75) {
+      svPanel.classList.add('sv--plat');
+      const flat = fits();
+      if (flat > k) k = flat;
+      else svPanel.classList.remove('sv--plat');
     }
+    if (k < 1) svPanel.style.scale = k.toFixed(3);
   };
-  /** « rentre au 2e trou de la maison », « refait un tour, prend la bille de Coco »… */
-  const destText = (d: SevenDest) => {
-    const p0 = view.pawns[d.part.pawn.s][d.part.pawn.i].p;
-    const what = d.kind === 'home' ? `${inHome(N, p0) ? 'va' : 'rentre'} au ${HOME_HOLES[homeIndex(N, d.p)]} de la maison`
-      : d.kind === 'lap' ? 'refait un tour' : `avance de ${d.part.steps}`;
-    const whose = d.part.pawn.s === me ? '' : `(bille ${deNom(nameOf(d.part.pawn.s))}) `;
-    return whose + what + (d.victim < 0 ? '' : `, prend ${d.victim === me ? 'ta bille' : 'la bille ' + deNom(nameOf(d.victim))}`);
-  };
-  const svIcon = (k: keyof typeof SV_ICONS) => {
-    const el = h('span', { class: 'sv-ic' });
-    el.innerHTML = SV_ICONS[k];
-    return el;
-  };
-  const tintVars = (s: number) => ({ '--c': tint(s).c, '--d': tint(s).d, '--l': tint(s).l });
-  /** Étiquette d'un mouvement du 7 : son numéro d'ordre, maison ou tour, les pas, une étoile s'il prend une bille. */
-  const sevenChip = (d: SevenDest, n: number) =>
-    h('span', { class: `sv-chip sv-chip--${d.kind}`, style: tintVars(d.part.pawn.s) },
-      h('i', null, String(n)), d.kind === 'track' ? null : svIcon(d.kind), '+' + d.part.steps, d.victim >= 0 ? svIcon('cap') : null);
 
   const plan = (): Plan => {
     if (sel === null || !myTurn()) return empty;
@@ -1400,17 +1480,14 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     const cands: PawnRef[] = [];
     const add = (r: PawnRef) => { if (!cands.some((c) => sameRef(c, r))) cands.push(r); };
     play.forEach((m) => (m.kind === 'seven' ? m.parts.forEach((p) => add(p.pawn)) : add(m.pawn)));
-    if (!pick && cands.length === 1) pick = cands[0];
     if (play[0]?.kind === 'seven') {
+      const sv = planSeven(`${view.v}|${card}|${jokerAs ?? ''}`, play.filter((m): m is SevenMove => m.kind === 'seven'));
       // Le 7 ne peut que faire refaire un tour, et rien d'autre ne se joue : comme avec les autres cartes, le joueur
       // choisit d'abord entre refaire un tour et défausser (refaire un tour n'est jamais obligatoire).
-      if (discard && way !== 'lap')
-        return { moves: ms, chosen: way === 'discard' ? discard : null, cands, targets: [], jokerValues, ways: ['lap', 'discard'], seven: null };
-      const sv = planSeven(play.filter((m): m is SevenMove => m.kind === 'seven'));
-      const chosen = sv.left ? null
-        : play.find((m) => m.kind === 'seven' && m.parts.length === chain.length && m.parts.every((q, k) => samePart(q, chain[k]))) ?? null;
-      return { moves: ms, chosen, cands: sv.cands, targets: [], jokerValues, seven: sv };
+      const chosen = discard && way !== 'lap' ? (way === 'discard' ? discard : null) : sv.option?.move ?? null;
+      return { moves: ms, chosen, cands: sv.pawns, targets: [], jokerValues, seven: sv, ways: discard ? ['lap', 'discard'] : undefined };
     }
+    if (!pick && cands.length === 1) pick = cands[0];
     if (!pick) return { moves: ms, chosen: null, cands, targets: [], jokerValues, seven: null };
     const mine = play.filter((m): m is Exclude<typeof m, { kind: 'seven' }> => m.kind !== 'seven' && sameRef(m.pawn, pick!));
     if (mine[0]?.kind === 'swap') {
@@ -1428,15 +1505,34 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     tip = null; // le joueur choisit lui-même : l'explication de l'astuce ne vaut plus
     if (pl.targets.some((t) => sameRef(t, r))) target = r;
     else if (pl.seven) {
-      // Le 7 : s'il reste des pas, la bille touchée les prend ; sinon elle commence un nouveau partage.
-      // Dans les deux cas, on montre ensuite ses arrivées possibles.
       const sv = pl.seven;
-      if (sv.left && chain.length && sv.next.some((c) => sameRef(c, r))) pick = r;
-      else if (sv.firsts.some((c) => sameRef(c, r))) {
-        chain = [];
-        pick = r;
-      } else return;
-      settleSeven();
+      if (!sv.pawns.some((c) => sameRef(c, r))) return;
+      // Le tour ou la défausse se choisit d'abord, sous la consigne.
+      if (pl.ways && way !== 'lap') {
+        tap('refus');
+        return toast('Choisis d’abord : un tour, ou la défausse.');
+      }
+      if (sv.pawns.length <= 2 || sv.options.length === 1) {
+        // Les billes jouables sont déjà toutes dans le partage : en toucher une, c'est lui donner les 7 pas (comme avec les autres cartes).
+        if (!optionsWith(sv.options, sv.sel, new Map([[pawnKey(r), 7]])).length) {
+          tap('refus');
+          return toast(`${letterOf(sv, r)} ne peut pas faire les 7 pas : choisis un partage.`);
+        }
+        svSteps = new Map([[pawnKey(r), 7]]);
+      } else if (rowOf(sv, r) >= 0) {
+        // Bille déjà dans le partage : la retoucher la retire.
+        svSel = svSel.filter((x) => !sameRef(x, r));
+        svSteps = new Map();
+      } else {
+        const ok = canAdd(sv.options, svSel, r, sevenMax());
+        if (ok !== 'ok') {
+          tap('refus');
+          return toast(ok === 'max' ? 'Deux billes au plus : retouche une bille pour la retirer.' : 'Ces billes ne peuvent pas se partager ce 7.');
+        }
+        svSel = [...svSel, r];
+        svSteps = new Map();
+      }
+      svLaps = new Set();
     } else if (pl.cands.some((c) => sameRef(c, r))) {
       pick = r;
       target = null;
@@ -1446,16 +1542,46 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     render();
   };
 
-  /** Une arrivée du 7 touchée : la bille y va, et les pas restants vont à l'autre bille quand il n'y a pas de doute. */
-  const onDest = (d: SevenDest) => {
+  /** Une colonne du tableau touchée : ce partage est choisi (on rentre d'office ; refaire un tour se choisit ensuite). */
+  const onColumn = (sv: SevenPlan, c: Column) => {
+    const [a, b] = sv.sel;
+    tip = null;
+    if (!c.options.length) {
+      // On dit pourquoi, sans se tromper de bille : laquelle ne peut pas faire ses pas, là où elle est.
+      tap('refus');
+      return toast(!canWalk(view, a, c.a) ? `${letterOf(sv, a)} ne peut pas avancer de ${c.a} ici.`
+        : !canWalk(view, b, c.b) ? `${letterOf(sv, b)} ne peut pas avancer de ${c.b} ici.`
+          // Une bille du partenaire ne joue qu'une fois sa propre dernière bille rentrée.
+          : a.s !== b.s ? `${letterOf(sv, b)} ne joue que si ${letterOf(sv, a)} rentre à la maison.` : 'Ces deux mouvements ne vont pas ensemble.');
+    }
+    tap('bille');
+    svSteps = new Map([[pawnKey(a), c.a], [pawnKey(b), c.b]]);
+    svLaps = new Set();
+    render();
+  };
+  /** Rentrer ou refaire un tour, pour une bille du partage choisi. */
+  const onWay = (r: PawnRef, lap: boolean) => {
     const sv = plan().seven;
     if (!sv) return;
     tip = null;
-    // Partage déjà complet : c'est l'autre façon de jouer la dernière bille.
-    chain = sv.left ? [...chain, d.part] : [...chain.slice(0, -1), d.part];
-    pick = null;
+    const want = new Set(svLaps);
+    if (lap) want.add(pawnKey(r));
+    else want.delete(pawnKey(r));
+    const o = pickOption(sv.same, want, r);
+    if (o) svLaps = new Set(o.shares.filter((sh) => sh.lap).map((sh) => pawnKey(sh.pawn)));
+    tap('touche');
+    render();
+  };
+  /** Variante (trois billes ou plus) : un pas de plus ou de moins pour une bille. */
+  const onStep = (sv: SevenPlan, r: PawnRef, d: 1 | -1) => {
+    const n = (svSteps.get(pawnKey(r)) ?? 0) + d;
+    if (n < 0) return;
+    const next = new Map(svSteps).set(pawnKey(r), n);
+    if (d > 0 && (sv.left <= 0 || !canReach(sv.options, sv.sel, next))) return void tap('refus');
+    tip = null;
+    svSteps = next;
+    svLaps = new Set();
     tap('bille');
-    settleSeven();
     render();
   };
 
@@ -1474,10 +1600,10 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     if (!raw) return null;
     try { return JSON.parse(raw) as Move; } catch { return null; }
   };
-  /** Écran de table : le partage du 7 en cours sur le téléphone du joueur, même incomplet (« s.i:n,… »). */
+  /** Écran de table : les billes du partage du 7 que prépare le joueur et leurs pas, 0 compris (« s.i:n,… »). */
   const aimedSplit = (): [string, number][] => {
     const raw = view.phase === 'play' ? src.aims?.[view.turn]?.sp : '';
-    return (raw ? raw.split(',') : []).map((x) => x.split(':')).filter((x) => x.length === 2 && Number(x[1]) > 0)
+    return (raw ? raw.split(',') : []).map((x) => x.split(':')).filter((x) => x.length === 2 && Number(x[1]) >= 0)
       .map(([k, n]) => [k, Number(n)] as [string, number]);
   };
   /** Places dont le coup renverrait une bille. Sur la tablette, la main du joueur n'est pas connue : on y met la carte jouée. */
@@ -1492,10 +1618,10 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
   const preview = (pl: Plan) => {
     pathLayer.replaceChildren();
     ghostLayer.replaceChildren();
-    if (!watching && pl.seven) return previewChain(pl);
+    if (!watching && pl.seven) return previewShares(sevenShown(pl));
     const m = watching ? aimedMove() : pl.chosen;
     const sevenSplit = watching ? aimedSplit() : [];
-    if (sevenSplit.length && (!m || m.kind === 'seven')) return previewSeven(sevenSplit, m);
+    if (sevenSplit.length && (!m || m.kind === 'seven')) return previewAimed(sevenSplit, m);
     if (m?.kind === 'swap') {
       // Valet : une ligne animée relie les deux billes qui vont s'échanger, avant de confirmer.
       const [x1, y1] = xy(m.pawn.s, m.pawn.i, view.pawns[m.pawn.s][m.pawn.i].p);
@@ -1538,87 +1664,43 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
   };
 
   /**
-   * Partage du 7 sur son téléphone : chemin et arrivée de chaque bille déjà placée (numérotée dans l'ordre du coup),
-   * et les arrivées encore à toucher (pleine : maison, pointillés : refaire un tour).
+   * Une bille d'un partage du 7 sur le plateau : son chemin et sa case d'arrivée, qui porte sa lettre, à la couleur de sa
+   * ligne dans le tableau (blanche, noire…). row < 0 : une bille seule, dessinée comme avec les autres cartes.
+   * off : partage pas encore jouable (écran de table), en gris.
    */
-  const previewChain = (pl: Plan) => {
-    const sv = pl.seven!;
-    chain.forEach((q, n) => {
-      const d = sevenDest(q);
-      const ps = walk(view.pawns[q.pawn.s][q.pawn.i].p, q.steps, !!q.lap);
-      ps.slice(0, -1).forEach((p, j) => {
-        if (inHome(N, p)) return;
-        const [x, y] = g.track[trackIndex(g, me, q.pawn.s, p)], dz = Z.hs * 0.5;
-        pathLayer.append(h('div', { class: 'path-dot', style: { left: r1(x - dz / 2), top: r1(y - dz / 2), width: r1(dz), height: r1(dz), animation: `tocPath 1.1s ease-in-out ${((j + 1) * 0.07).toFixed(2)}s infinite` } }));
-      });
-      const [x, y] = xy(q.pawn.s, q.pawn.i, d.p), z = Z.ps + 8;
-      ghostLayer.append(
-        h('div', { class: 'ghost', style: { left: r1(x - z / 2), top: r1(y - z / 2), width: z, height: z, borderColor: d.victim >= 0 ? 'var(--ink)' : tint(q.pawn.s).c } }),
-        h('div', { class: `seven-pill seven-pill--${d.kind}`, style: { left: r1(x), top: r1(y - Z.ps / 2 - 13), ...tintVars(q.pawn.s) } },
-          h('i', null, String(n + 1)), d.kind === 'track' ? null : svIcon(d.kind), '+' + q.steps, d.victim >= 0 ? svIcon('cap') : null));
+  const drawShare = (r: PawnRef, from: number, steps: number, lap: boolean, row: number, letter: string, o: { off?: boolean; hit?: boolean } = {}) => {
+    const ps = walk(from, steps, lap), tone = o.off ? ' path-dot--off' : row < 0 ? '' : ' path-dot--r' + row;
+    ps.slice(0, -1).forEach((p, j) => {
+      if (inHome(N, p)) return;
+      const [x, y] = g.track[trackIndex(g, me, r.s, p)], dz = Z.hs * 0.5;
+      pathLayer.append(h('div', { class: 'path-dot' + tone, style: { left: r1(x - dz / 2), top: r1(y - dz / 2), width: r1(dz), height: r1(dz), animation: `tocPath 1.1s ease-in-out ${((j + 1) * 0.07).toFixed(2)}s infinite` } }));
     });
-    const dz = Z.hs + 6;
-    for (const d of sv.dests) {
-      const [x, y] = xy(d.part.pawn.s, d.part.pawn.i, d.p);
-      ghostLayer.append(h('button', {
-        class: `dest-tag dest-tag--${d.kind}${d.victim >= 0 ? ' dest-tag--cap' : ''}`, type: 'button',
-        style: { left: r1(x - dz / 2), top: r1(y - dz / 2), width: dz, height: dz, ...tintVars(d.part.pawn.s) },
-        'aria-label': `${d.part.steps} pas : ${destText(d)}`, onclick: () => onDest(d),
-      }, '+' + d.part.steps));
-    }
-    // Rentrer et refaire un tour se côtoient : on nomme la maison, au bout de son couloir.
-    const homeD = sv.dests.find((d) => d.kind === 'home');
-    if (homeD && sv.dests.some((d) => d.kind === 'lap')) {
-      const s = homeD.part.pawn.s, ln = g.lanes[armOf(N, me, s)];
-      const [ax, ay] = ln[0], [bx, by] = ln[HOME_SIZE - 1], len = Math.hypot(bx - ax, by - ay) || 1;
-      ghostLayer.append(h('div', { class: 'home-label', style: { left: r1(bx + ((bx - ax) / len) * 28), top: r1(by + ((by - ay) / len) * 28), ...tintVars(s) } }, svIcon('home'), 'Maison'));
-    }
-    return pl.chosen ? captures(pl.chosen) : false;
+    const [x, y] = xy(r.s, r.i, ps[ps.length - 1]), z = Z.ps + 8;
+    const at = { left: r1(x - z / 2), top: r1(y - z / 2), width: z, height: z };
+    if (row < 0 && !o.off) ghostLayer.append(h('div', { class: 'ghost', style: { ...at, borderColor: o.hit ? 'var(--ink)' : 'var(--coral)' } }));
+    else ghostLayer.append(h('div', { class: `ghost ghost--qui ghost--${o.off ? 'off' : 'r' + row}` + (o.hit ? ' ghost--hit' : ''), style: at }, h('b', null, letter)));
   };
-  /** La zone du plateau à montrer de près pendant le partage du 7 (null : tout le plateau). */
-  const sevenFocus = (pl: Plan) => {
-    if (watching || !pl.seven || (!pick && !chain.length) || manette()) return null;
-    const pts: number[][] = [];
-    const at = (r: PawnRef, p: number) => pts.push(xy(r.s, r.i, p));
-    for (const q of chain) {
-      at(q.pawn, view.pawns[q.pawn.s][q.pawn.i].p);
-      at(q.pawn, sevenDest(q).p);
-    }
-    if (pick) at(pick, view.pawns[pick.s][pick.i].p);
-    for (const d of pl.seven.dests) at(d.part.pawn, d.p);
-    for (const r of pl.seven.next) at(r, view.pawns[r.s][r.i].p);
-    const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
-    // Marge autour des billes, un peu plus en haut pour les étiquettes posées au-dessus des arrivées.
-    const x0 = Math.min(...xs) - 30, x1 = Math.max(...xs) + 30, y0 = Math.min(...ys) - 44, y1 = Math.max(...ys) + 30;
-    const size = Math.max(x1 - x0, y1 - y0, 200);
-    // Trop étalé : le plateau entier se lit aussi bien.
-    if (size > 320) return null;
-    const clamp = (v: number) => Math.max(0, Math.min(360 - size, v));
-    return { x: clamp((x0 + x1 - size) / 2), y: clamp((y0 + y1 - size) / 2), w: size };
+  /** Le partage du 7 choisi, sur son téléphone : le chemin et l'arrivée de chaque bille. Vrai si une bille est renvoyée. */
+  const previewShares = (sv: SevenPlan | null) => {
+    const o = sv?.option;
+    if (!sv || !o) return false;
+    const many = sv.sel.length > 1;
+    for (const sh of o.shares) drawShare(sh.pawn, sh.from, sh.steps, sh.lap, many ? rowOf(sv, sh.pawn) : -1, many ? letterOf(sv, sh.pawn) : '', { hit: sh.hits.length > 0 });
+    return o.captures.length > 0;
   };
-  /** Écran de table : sur chaque bille et sur sa case d'arrivée, une étiquette « +n ». Gris si le partage ne joue pas. */
-  const previewSeven = (parts: [string, number][], m: Move | null) => {
-    const ok = !!m;
-    const cap = ok && captures(m!);
-    const edge = !ok ? 'var(--ink-3)' : cap ? 'var(--ink)' : 'var(--coral)';
-    const tag = (x: number, y: number, text: string, color: string, arrival: boolean) =>
-      ghostLayer.append(h('div', { class: 'seven-tag' + (arrival ? ' seven-tag--arrival' : ''), style: { left: r1(x), top: r1(y), borderColor: color } }, text));
-    for (const [k, n] of parts) {
-      const [s, i] = k.split('.').map(Number);
-      const p0 = view.pawns[s][i].p;
-      const ps = walk(p0, n, m?.kind === 'seven' && m.parts.some((p) => key(p.pawn) === k && p.lap));
-      const [x0, y0] = xy(s, i, p0), [x1, y1] = xy(s, i, ps[ps.length - 1]), z = Z.ps + 8;
-      ps.slice(0, -1).forEach((p, j) => {
-        if (inHome(N, p)) return;
-        const [x, y] = g.track[trackIndex(g, me, s, p)], dz = Z.hs * 0.5;
-        pathLayer.append(h('div', { class: 'path-dot', style: { left: r1(x - dz / 2), top: r1(y - dz / 2), width: r1(dz), height: r1(dz), background: ok ? '' : 'var(--ink-3)', animation: `tocPath 1.1s ease-in-out ${((j + 1) * 0.07).toFixed(2)}s infinite` } }));
-      });
-      ghostLayer.append(h('div', { class: 'ghost', style: { left: r1(x1 - z / 2), top: r1(y1 - z / 2), width: z, height: z, borderColor: edge } }));
-      const color = tint(s).c;
-      tag(x0, y0 - Z.ps - 2, '+' + n, color, false);
-      tag(x1, y1 - Z.ps / 2 - 12, '+' + n, ok ? color : 'var(--ink-3)', true);
-    }
-    return cap;
+  /**
+   * Écran de table : le partage que prépare le joueur dont c'est le tour, avec les mêmes lettres et les mêmes couleurs
+   * que sur son téléphone. Gris tant que le partage n'est pas jouable.
+   */
+  const previewAimed = (parts: [string, number][], m: Move | null) => {
+    const order = (src.aims?.[view.turn]?.n ?? '').split(',');
+    parts.forEach(([k, n], row) => {
+      const [s, i] = k.split('.').map(Number), pw = view.pawns[s]?.[i];
+      if (!pw || n <= 0) return;
+      const lap = m?.kind === 'seven' && m.parts.some((p) => key(p.pawn) === k && !!p.lap);
+      drawShare({ s, i }, pw.p, n, lap, parts.length > 1 ? row : -1, parts.length > 1 ? LETTERS[order.indexOf(k)] ?? '' : '', { off: !m });
+    });
+    return !!m && captures(m);
   };
 
   const commit = () => {
@@ -1660,8 +1742,11 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
       return render();
     }
     if (rankOf(m.card) === 'X') jokerAs = m.as;
-    if (m.kind === 'seven') chain = m.parts.map(partOf);
-    else {
+    if (m.kind === 'seven') {
+      svSel = m.parts.map((p) => p.pawn);
+      svSteps = new Map(m.parts.map((p) => [key(p.pawn), p.steps]));
+      svLaps = new Set(m.parts.filter((p) => p.lap).map((p) => key(p.pawn)));
+    } else {
       pick = m.pawn;
       if (m.kind === 'swap') target = m.target;
     }
@@ -1765,7 +1850,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     },
     {
       id: 'sept', mood: 'concentre', title: 'Le 7 se partage', ranks: () => ['7'], when: () => myTurn() && has('7') && onTrack() >= 2,
-      text: () => 'Touche le 7, puis une bille et la case où elle arrive : les pas restants vont à ton autre bille.',
+      text: () => 'Touche le 7 : un tableau montre toutes les façons de partager ses 7 pas entre tes deux billes. Touche celle que tu veux.',
     },
     {
       id: 'quatre', mood: 'concentre', title: 'Le 4 recule', ranks: () => ['4'], when: () => myTurn() && has('4') && onTrack() >= 1,
@@ -1983,7 +2068,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
 
   const WAY_LABEL: Record<Way, string> = { home: 'Rentrer à la maison', lap: 'Refaire un tour', out: 'Ressortir de la maison', discard: 'Défausser' };
   const renderChoice = (pl: Plan) => {
-    if ((pl.ways?.length ?? 0) > 1) {
+    if ((pl.ways?.length ?? 0) > 1 && !pl.seven) {
       choicePop.hidden = false;
       choicePop.replaceChildren(h('span', { class: 'pop__title' }, pl.ways!.includes('out') ? 'Ta bille est dans sa maison' : 'Ta bille est devant sa maison'),
         h('div', { class: 'chips' }, ...pl.ways!.map((w) =>
@@ -1995,7 +2080,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
       choicePop.hidden = false;
       choicePop.replaceChildren(h('span', { class: 'pop__title' }, 'Joue ton Joker comme'),
         h('div', { class: 'chips' }, ...pl.jokerValues.map((r) =>
-          h('button', { type: 'button', 'aria-pressed': String(jokerAs === r), onclick: () => { tap('touche'); jokerAs = r; pick = null; target = null; chain = []; render(); } },
+          h('button', { type: 'button', 'aria-pressed': String(jokerAs === r), onclick: () => { tap('touche'); jokerAs = r; pick = null; target = null; svSel = []; svSteps = new Map(); svLaps = new Set(); way = null; render(); } },
             RANK_SHORT[r] ?? r))));
       return;
     }
@@ -2019,8 +2104,11 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     // Le téléphone dit à la tablette ce qu'il prépare (même s'il montre le plateau).
     if (src.setAim && src.tableOn && !watching) {
       const ready = pl.chosen && pl.chosen.kind !== 'discard' ? JSON.stringify(pl.chosen) : '';
-      const sp = chain.map((q) => `${key(q.pawn)}:${q.steps}`).join(',');
-      const a = myTurn() && sel !== null ? { card: rankOf(myHand()[sel]), n: padList(pl).map(key).join(','), pick: pick ? key(pick) : '', m: ready, sp } : null;
+      // Le 7 : les billes du partage dans l'ordre de leurs lignes, avec leurs pas (0 tant que rien n'est choisi).
+      const sv = sevenShown(pl);
+      const sp = sv ? sv.sel.map((r) => `${key(r)}:${sv.option ? stepsOf(sv.option, r) : svSteps.get(key(r)) ?? 0}`).join(',') : '';
+      // « 7 » aussi pour un Joker joué comme un 7 : la tablette montre alors les mêmes lettres que le téléphone.
+      const a = myTurn() && sel !== null ? { card: pl.seven ? '7' : rankOf(myHand()[sel]), n: padList(pl).map(key).join(','), pick: pick ? key(pick) : '', m: ready, sp } : null;
       const sig = JSON.stringify(a);
       if (sig !== lastAim) {
         lastAim = sig;
@@ -2028,12 +2116,16 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
       }
     }
     // Écran de table : les billes possibles du joueur dont c'est le tour portent un numéro, la bille choisie brille.
+    // Pendant un 7, elles portent les mêmes lettres que sur son téléphone, et celles du partage la couleur de leur ligne.
     if (watching) {
       const aim = view.phase === 'play' ? src.aims?.[view.turn] : undefined;
       const nums = aim?.n ? aim.n.split(',') : [];
+      const letters = aim?.card === '7';
+      const rows = letters ? aimedSplit().map(([k]) => k) : [];
       pawnEls.forEach(({ outer }, k) => {
         const i = nums.indexOf(k);
-        outer.dataset.num = i >= 0 ? String(i + 1) : '';
+        outer.dataset.num = i >= 0 ? (letters ? LETTERS[i] ?? '' : String(i + 1)) : '';
+        outer.dataset.row = rows.includes(k) ? String(rows.indexOf(k)) : '';
         outer.classList.toggle('pawn--aim', !!aim?.pick && aim.pick === k);
       });
       if (aim?.card) turnEl.textContent = `Tour ${deNom(nameOf(view.turn))} · ${rankName(aim.card)}`;
@@ -2064,31 +2156,21 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     const head = h('div', { class: 'pad-panel__head' },
       h('span', { class: 'pad-panel__title' }, src.tableOn ? 'Le plateau est sur la tablette' : 'Mode cartes'));
     const foot = h('span', { class: 'pad-panel__turn' }, 'Tourne le téléphone en portrait pour revoir le plateau.');
-    const sv = pl.seven;
-    const destBtns = () => h('div', { class: 'pad-dests' }, ...sv!.dests.map((d) =>
-      h('button', { class: `pad-dest pad-dest--${d.kind}`, type: 'button', onclick: () => onDest(d) }, h('b', null, '+' + d.part.steps), h('span', null, destText(d)))));
-    // Le 7, bille choisie : sans plateau, ses arrivées deviennent des boutons.
-    if (sv && pick && sv.dests.length) {
-      padPanel.replaceChildren(head,
-        h('span', { class: 'pad-panel__hint' }, (chain.length ? `Encore ${sv.left} pas. ` : '') + 'Où va cette bille ?'),
-        destBtns(),
-        h('button', { class: 'pad-panel__link', type: 'button', onclick: () => { tap('touche'); chain = []; pick = null; render(); } }, 'Changer de bille'),
-        foot);
-      return;
-    }
+    // Le 7 : les billes portent leur lettre ; le tableau de partage est sous la consigne, comme en portrait.
+    const sv = sevenShown(pl), all = pl.seven;
+    const what = all && !sv ? 'Un tour ou la défausse : choisis sous la consigne'
+      : !sv ? (pick && pl.targets.length ? 'Touche la bille à échanger' : 'Touche la bille à jouer')
+      : sv.pawns.length > 2 ? (sevenMax() > 2 ? 'Touche les billes qui avancent' : 'Touche la bille qui avance, ou deux billes pour partager')
+        : sv.pawns.length > 1 ? 'Choisis le partage dans le tableau, sous la consigne' : 'Ta bille fait les 7 pas';
     padPanel.replaceChildren(head,
-      h('span', { class: 'pad-panel__hint' }, list.length
-        ? (pick && pl.targets.length ? 'Touche la bille à échanger' : sv?.left && chain.length ? `Encore ${sv.left} pas : touche la bille qui les prend` : 'Touche la bille à jouer') + (src.tableOn ? ' : même numéro sur la tablette.' : '.')
-        : padHint()),
+      h('span', { class: 'pad-panel__hint' }, list.length ? what + (src.tableOn ? (all ? ' : mêmes lettres sur la tablette.' : ' : même numéro sur la tablette.') : '.') : padHint()),
       h('div', { class: 'pad-pawns' }, ...list.map((r, k) => {
-        const n = chain.findIndex((q) => sameRef(q.pawn, r));
-        const chosen = (!!pick && sameRef(pick, r)) || n >= 0 || (!!target && sameRef(target, r));
+        const sh = sv?.option?.shares.find((x) => sameRef(x.pawn, r));
+        const chosen = (!!pick && sameRef(pick, r)) || (!!sv && rowOf(sv, r) >= 0 && sv.pawns.length > 2) || !!sh || (!!target && sameRef(target, r));
         return h('button', { class: 'pad-pawn' + (chosen ? ' pad-pawn--on' : ''), type: 'button', onclick: () => onPawn(r) },
-          h('b', null, String(k + 1)), bille(SEAT_COLORS[N][r.s], { size: 30 }),
-          h('span', null, n >= 0 ? destText(sevenDest(chain[n])) : where(r)));
+          h('b', null, all ? letterOf(all, r) : String(k + 1)), bille(SEAT_COLORS[N][r.s], { size: 30 }),
+          h('span', null, sv && sh ? shareWords(sv, sh) : where(r)));
       })),
-      // Partage complet : l'autre façon de jouer la dernière bille (rentrer ou refaire un tour).
-      ...(sv?.dests.length ? [destBtns()] : []),
       foot);
   };
   // Changement dans la salle (tablette qui arrive ou part, visée d'un joueur) : on redessine.
@@ -2115,30 +2197,38 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     threatened = new Set(aim && aim.kind !== 'discard' ? victimsOf(aim) : []);
     renderMoods();
     // Billes jouables, bille choisie, cibles du Valet
+    // Le 7 : chaque bille jouable porte sa lettre ; celles du partage, la couleur de leur ligne dans le tableau.
+    const sv = sevenShown(pl);
     pawnEls.forEach(({ outer, inner }, k) => {
       const [s, i] = k.split('.').map(Number), r = { s, i };
       const isPick = !!pick && sameRef(pick, r) && pl.cands.length > 0;
       const isTarget = !!target && sameRef(target, r);
       const cand = pl.cands.some((c) => sameRef(c, r)) && (!pick || !!pl.seven);
       const tgt = pl.targets.some((t) => sameRef(t, r));
-      // Le 7 : les billes déjà placées portent leur numéro d'ordre ; l'anneau ne pulse que quand on doit choisir une bille.
-      const n = pl.seven ? chain.findIndex((q) => sameRef(q.pawn, r)) : -1;
-      const ring = cand && !isPick && n < 0 && (!pl.seven || (!pick && pl.seven.left > 0));
+      const n = sv ? rowOf(sv, r) : -1;
+      // L'anneau ne pulse que quand il faut choisir une bille (au 7 : plus de deux billes jouables).
+      const ring = cand && !isPick && n < 0 && (!pl.seven || (!!sv && sv.pawns.length > 2));
       inner.classList.toggle('bille--sel', isPick || n >= 0);
       inner.classList.toggle('bille--target', isTarget);
       outer.classList.toggle('pawn--pick', cand || tgt);
       outer.classList.toggle('pawn--cand', ring || (tgt && !isTarget));
-      if (!watching) outer.dataset.num = n >= 0 ? String(n + 1) : '';
-      outer.style.zIndex = String(Math.round(pawnEls.get(k)!.y) + (isPick || n >= 0 ? 300 : 0));
+      if (!watching) {
+        outer.dataset.num = sv && cand && sv.pawns.length > 1 ? letterOf(sv, r) : '';
+        outer.dataset.row = n >= 0 && sv!.pawns.length > 1 ? String(n) : '';
+      }
+      // Une bille qui porte sa lettre passe devant les persos : sa pastille reste lisible au bord du plateau.
+      outer.style.zIndex = String(Math.round(pawnEls.get(k)!.y) + (outer.dataset.num && !watching ? 1000 : isPick || n >= 0 ? 300 : 0));
     });
     const cap = preview(pl);
-    if (!staged) zoomTo(sevenFocus(pl));
+    // Le plateau reste entier sous les yeux : la caméra ne se rapproche que pour un BOUM.
+    if (!staged) zoomTo(null);
     renderChoice(pl);
+    renderSeven(pl);
     renderPad(pl);
     // Carte d'indice et bouton
     let t: string, sub: string, label = '';
-    /** Étiquettes du partage du 7, après le titre */
-    let tChips: HTMLElement[] = [];
+    /** La consigne en plusieurs lignes (le partage du 7 : une ligne par bille) ; sinon `sub`. */
+    let lines: HTMLElement[] | null = null;
     if (view.phase === 'over') { t = 'Partie terminée'; sub = 'Bien joué, tout le monde !'; }
     else if (view.phase === 'exchange') {
       if (!view.exchange[me] && sel === null && currentLesson()) {
@@ -2181,41 +2271,33 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
         sub = 'Tu défausses ces deux cartes et tu sors une bille.';
         label = 'Sortir !';
       } else if (pl.chosen?.kind === 'discard') {
-        t = 'Aucun coup possible';
+        // Défausse choisie plutôt qu'un coup facultatif (refaire un tour, ressortir de sa maison), ou faute de coup.
+        t = pl.ways ? 'Tu défausses' : 'Aucun coup possible';
         sub = pl.chosen.card ? 'Défausse cette carte.' : 'Tu passes la donne.';
         if (rescueOn()) {
           t = 'Sortie de secours';
           sub = `Touche une 2e carte : tu défausses les deux et tu sors une bille. Sinon, ${pl.chosen.card ? 'défausse celle-ci' : 'passe la donne'}.`;
         }
         label = 'Défausser';
-      } else if (!pl.chosen && (pl.ways?.length ?? 0) > 1) {
+      } else if (!pl.chosen && (pl.ways?.length ?? 0) > 1 && !pl.seven) {
         t = pl.ways!.includes('out') ? 'Dans ta maison' : 'Devant ta maison';
         sub = pl.ways!.includes('out') ? 'Fais-la ressortir avec le 4, ou défausse : choisis à droite.'
           : pl.ways!.includes('home') ? 'Rentre ta bille ou refais un tour : choisis à droite.' : 'Elle ne peut pas rentrer : refais un tour, ou défausse.';
       } else if (pl.seven) {
-        // Le 7 : on touche la bille, puis la case où elle arrive.
-        const sv = pl.seven;
-        const both = sv.dests.some((d) => d.kind === 'home') && sv.dests.some((d) => d.kind === 'lap');
-        t = 'Le 7';
-        tChips = chain.map((q, n) => sevenChip(sevenDest(q), n + 1));
-        if (pl.chosen) {
-          // Les étiquettes disent déjà les pas : la phrase ne garde que ce qui compte (rentrer, un tour, une bille prise).
-          const many = chain.length > 1;
-          const bits = chain.flatMap((q, n) => {
-            const d = sevenDest(q), p0 = view.pawns[q.pawn.s][q.pawn.i].p;
-            const act = d.kind === 'home' ? `${inHome(N, p0) ? 'va' : 'rentre'} au ${HOME_HOLES[homeIndex(N, d.p)]}` : d.kind === 'lap' ? 'refait un tour' : '';
-            const take = d.victim < 0 ? '' : `prend ${d.victim === me ? 'ta bille' : nameOf(d.victim)}`;
-            return act || take ? [`${many ? `la ${n + 1}` : 'ta bille'} ${[act, take].filter(Boolean).join(' et ')}`] : [];
-          }).join(', ');
-          const alt = sv.dests[0]?.kind;
-          sub = (bits ? bits[0].toUpperCase() + bits.slice(1) + '.' : many ? 'Touche une bille pour changer le partage.' : c.rule)
-            + (alt === 'lap' ? ' Pointillés : un tour.' : alt === 'home' ? ' Case pleine : rentrer.' : '');
+        // Le 7 : la consigne dit en toutes lettres ce que fera chaque bille ; le tableau de partage est juste dessous.
+        const all = pl.seven;
+        t = 'Le 7' + (cap ? ' · capture !' : '');
+        if (!sv) sub = all.pawns.length > 1 ? 'Avec ce 7, une bille devrait refaire un tour : fais-le, ou défausse.' : 'Avec ce 7, ta bille dépasse sa maison : refais un tour, ou défausse.';
+        else if (sv.option) {
+          lines = shareLines(sv, sv.option);
+          // Plus de deux billes jouables et une seule choisie : on rappelle comment partager.
+          if (sv.sel.length === 1 && sv.pawns.length > 1) lines.push(h('span', { class: 'sv-ligne sv-ligne--note' }, sevenMax() > 2 ? 'Pour partager, touche d’autres billes.' : 'Pour partager, touche une 2e bille.'));
+          sub = '';
           label = 'Jouer !';
-        } else if (pick && sv.dests.length) {
-          sub = (chain.length ? `Encore ${sv.left} pas. ` : '')
-            + (both ? 'Touche son arrivée : pleine pour rentrer, pointillés pour refaire un tour.' : 'Touche la case où elle arrive.');
-        } else if (chain.length) sub = `Encore ${sv.left} pas : touche la bille qui les prend.`;
-        else sub = 'Touche la bille à avancer, puis la case où elle arrive.';
+        } else if (!sv.sel.length) sub = sevenMax() > 2 ? 'Touche les billes qui avancent : une seule, ou plusieurs pour partager.' : 'Touche la bille qui avance. Pour partager le 7, touches-en deux.';
+        else if (sv.sel.length === 1) sub = `${letterOf(sv, sv.sel[0])} ne peut pas faire les 7 pas seule : touche une autre bille pour partager.`;
+        else if (sv.cols) sub = `Touche un partage : en haut les pas de ${letterOf(sv, sv.sel[0])}, en bas ceux de ${letterOf(sv, sv.sel[1])}.`;
+        else sub = sv.left > 0 ? `Encore ${sv.left} pas à donner : touche + à côté d’une bille.` : 'Ce partage ne se joue pas : change les pas.';
       } else {
         t = c.t + (cap ? ' · capture !' : '');
         sub = pl.jokerValues.length > 1 && !jokerAs ? 'Choisis la carte que ton Joker remplace.'
@@ -2233,11 +2315,12 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
         if (rescueOn()) sub = `Sortie de secours : touche une 2e carte pour défausser les deux et sortir une bille.${pl.chosen ? ' Ou joue celle-ci.' : ''}`;
       }
     }
-    hintT.replaceChildren(t, ...tChips);
-    hintS.textContent = sub;
+    hintT.textContent = t;
+    if (lines) hintS.replaceChildren(...lines);
+    else hintS.textContent = sub;
     tipBtn.hidden = !(myTurn() && sel === null);
-    // Partage commencé mais pas fini (variante du 7 sur toutes les billes) ; sinon, toucher une bille suffit à recommencer.
-    resetSeven.hidden = !(myTurn() && !!pl.seven && chain.length > 0 && !pl.chosen);
+    // Pliant : le tableau du 7 a pris la place des cartes ; « Changer de carte » les ramène.
+    changeCard.hidden = !(fold && !svPanel.hidden);
     playBtn.hidden = !label;
     if (label && playBtn.textContent !== label) {
       playBtn.textContent = label;
@@ -2247,6 +2330,9 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
       void playBtn.offsetWidth;
       playBtn.style.animation = '';
     }
+    // Téléphone : la main descend juste sous le tableau du 7 (les cartes restent visibles, pour en changer).
+    const low = !fold && !svPanel.hidden ? Math.max(0, actions.offsetTop + actions.offsetHeight + 12 - HAND_Y) : 0;
+    hand.style.translate = low ? `0 ${low}px` : '';
     renderJournal();
     equip();
   };

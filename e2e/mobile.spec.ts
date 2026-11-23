@@ -151,7 +151,8 @@ test('le 7 qui ne peut que refaire un tour : on choisit entre le tour et la déf
   // Une seule bille dehors, sur le trou d'entrée de sa maison : avec 7 pas elle dépasserait le fond.
   await pose(page, ['7S0'], { '0.0': 63 });
   await page.locator('.hand .pcard').first().click({ force: true });
-  const choice = page.locator('.pop--choice:not([hidden]) button');
+  // La question est posée sous la consigne, jamais sur le plateau.
+  const choice = page.locator('.sv-ask button');
   await expect(choice).toHaveText(['Refaire un tour', 'Défausser ma main']);
   // Rien n'est joué d'office : pas de bouton tant que le joueur n'a pas choisi.
   await expect(page.locator('.g-play:not([hidden])')).toHaveCount(0);

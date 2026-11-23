@@ -397,63 +397,101 @@ html.in-game, html.in-game body { overflow: hidden; height: 100%; min-height: 0;
 @keyframes tocCoach { 50% { outline-color: #fff; } }
 @media (prefers-reduced-motion: reduce) { .pcard--coach { animation: none; } }
 
-/* ---- Partage du 7 ---- */
-/* Écran de table : étiquette « +n » sur la bille et sur sa case d'arrivée */
-.seven-tag {
-  position: absolute; z-index: 1050; transform: translate(-50%, -50%); pointer-events: none; white-space: nowrap;
-  font: 900 11.5px/1 var(--text); padding: 4px 6px 3px; border-radius: 999px; background: #fff; color: var(--ink);
-  border: 2px solid;
+/* ---- Partage du 7 ----
+   Pendant un 7, chaque bille jouable porte une lettre. Les deux billes du partage ont chacune leur ligne : la première
+   est blanche, la seconde noire (encre), et tout ce qui les concerne reprend cette couleur : la pastille sur la bille,
+   sa ligne dans le tableau, son chemin et sa case d'arrivée, qui porte sa lettre. --r : fond, --rt : texte et contour. */
+.sv-qui--r0, .pawn[data-row='0'], .ghost--r0, .path-dot--r0 { --r: #fff; --rt: var(--ink); }
+.sv-qui--r1, .pawn[data-row='1'], .ghost--r1, .path-dot--r1 { --r: var(--ink); --rt: #fff; }
+/* Variante (trois billes ou plus) : les lignes suivantes */
+.sv-qui--r2, .pawn[data-row='2'], .ghost--r2, .path-dot--r2 { --r: var(--jaune); --rt: var(--ink); }
+.sv-qui--r3, .pawn[data-row='3'], .ghost--r3, .path-dot--r3 { --r: var(--rose); --rt: var(--ink); }
+.sv-qui--r4, .pawn[data-row='4'], .ghost--r4, .path-dot--r4 { --r: var(--turq); --rt: var(--ink); }
+/* Écran de table : le partage pas encore jouable, en gris */
+.ghost--off, .path-dot--off { --r: #d9d5e3; --rt: var(--ink-3); }
+
+/* Sur le plateau : la pastille de la bille, son chemin, et son arrivée (un disque à sa lettre) */
+.pawn[data-row]:not([data-row=''])::after { background: var(--r); color: var(--rt); border-color: var(--rt); box-shadow: 0 0 0 1.5px var(--r); }
+.path-dot--r0, .path-dot--r1, .path-dot--r2, .path-dot--r3, .path-dot--r4, .path-dot--off { background: var(--r); box-shadow: 0 0 0 2px var(--rt); }
+.ghost--qui {
+  display: grid; place-items: center; box-sizing: border-box; padding-top: 2px; border: 2.5px dashed var(--rt); background: var(--r); color: var(--rt);
+  box-shadow: 0 0 0 2px var(--r); font: 400 15px/1 var(--fx); animation: tocArrive 1s ease-in-out infinite;
 }
-.seven-tag--arrival { border-style: dashed; font-size: 11px; }
-/* Sur son téléphone. --c, --d, --l : couleurs de la bille.
-   Arrivées à toucher : pleine pour la maison, en pointillés pour refaire un tour, étoile si une bille est prise. */
-.dest-tag {
-  position: absolute; z-index: 1060; pointer-events: auto; display: grid; place-items: center; padding: 1px 0 0; border: 2.5px solid var(--ink); border-radius: 50%;
-  background: #fff; color: var(--ink); font: 900 10px/1 var(--text); cursor: pointer;
-  animation: tocPop .3s ease-out both;
+@keyframes tocArrive { 0%, 100% { transform: scale(.94); } 50% { transform: scale(1.1); } }
+.ghost--qui > b { font: inherit; }
+/* Une bille est renvoyée à l'arrivée : un anneau rouge autour d'elle (elle reste visible), la lettre en coin */
+.ghost--qui.ghost--hit { padding: 0; border-style: solid; border-color: var(--rouge); background: color-mix(in srgb, var(--rouge) 28%, transparent); box-shadow: 0 0 0 2px var(--ink); }
+.ghost--hit > b { position: absolute; top: -11px; right: -12px; min-width: 18px; height: 18px; box-sizing: border-box; padding: 1px 4px 0; border: 2px solid var(--rt); border-radius: 9px; background: var(--r); color: var(--rt); box-shadow: 0 0 0 1.5px var(--r); font: 400 13px/13px var(--fx); text-align: center; }
+@media (prefers-reduced-motion: reduce) { .ghost--qui { animation: none; } }
+
+/* Sous la consigne (jamais sur le plateau) : la case blanche du 7, avec son tableau de partage et ses choix.
+   Sur téléphone, la main descend juste dessous (game.ts) : les cartes restent visibles, pour en changer. */
+.g-actions { flex-wrap: wrap; row-gap: 9px; }
+.hand { transition: translate .22s ease-out; }
+.sv {
+  flex: 0 0 auto; box-sizing: border-box; width: calc(100% + 12px); margin: 0 -6px; padding: 7px; display: flex; flex-direction: column; gap: 7px;
+  border: 3px solid var(--ink); border-radius: 16px; background: var(--paper); color: var(--ink); box-shadow: 4px 5px 0 var(--ink); animation: tocIn .2s ease-out both;
 }
-.dest-tag::before { content: ''; position: absolute; inset: -9px; border-radius: 50%; }
-.dest-tag:active { scale: .9; }
-.dest-tag--home { background: var(--c); }
-.dest-tag--lap { border-style: dashed; }
-.dest-tag--cap { background: var(--jaune); }
-.dest-tag--cap::after {
-  content: ''; position: absolute; top: -7px; right: -7px; width: 12px; height: 12px; background: var(--rouge);
-  clip-path: polygon(50% 0, 61% 33%, 96% 30%, 70% 54%, 85% 90%, 50% 70%, 15% 90%, 30% 54%, 4% 30%, 39% 33%);
+.sv[hidden] { display: none; }
+/* La case sait sa largeur : étroite (tablette en largeur), le tableau passe sur deux rangées */
+.sv { container: sept / inline-size; }
+/* La pastille d'une bille : la bille elle-même et sa lettre, sur la couleur de sa ligne */
+.sv-qui { display: inline-flex; align-items: center; justify-content: center; gap: 3px; box-sizing: border-box; border: 2px solid var(--ink); border-radius: 8px; background: var(--r); color: var(--rt); }
+.sv-qui > b { font: 400 19px/1 var(--fx); padding-top: 2px; }
+.sv-qui > .bille { flex: none; }
+.sv-qui--mini { min-width: 20px; height: 19px; padding: 0 4px; border-radius: 6px; vertical-align: -3px; }
+.sv-qui--mini > b { font-size: 15px; padding-top: 1px; }
+/* Le tableau : à gauche les deux billes, puis une colonne par façon de partager (en haut les pas de la première) */
+.sv-tab { display: flex; align-items: stretch; gap: 4px; }
+.sv-tab__qui { flex: none; width: 43px; display: flex; flex-direction: column; gap: 3px; }
+.sv-tab__qui > .sv-qui { flex: 1; }
+.sv-tab__qui--bis { display: none; }
+.sv-col {
+  position: relative; flex: 1 1 0; min-width: 0; height: 64px; padding: 0; display: grid; grid-template-rows: 1fr 1fr; border: 2.5px solid var(--ink); border-radius: 10px;
+  background: var(--ink); color: var(--ink); overflow: hidden; cursor: pointer; box-shadow: 0 3px 0 var(--ink); font: 400 25px/1 var(--fx); -webkit-tap-highlight-color: transparent;
 }
-.dest-tag:focus-visible { outline: 3px solid var(--bleu); outline-offset: 1px; }
-/* Chaque bille placée : son numéro d'ordre, maison ou tour, les pas */
-.seven-pill {
-  position: absolute; z-index: 1050; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 2px; padding: 2px 6px 1px 2px;
-  border-radius: 999px; background: #fff; border: 2px solid var(--ink); font: 900 11px/1 var(--text); color: var(--ink); white-space: nowrap;
-  pointer-events: none;
+.sv-col > b, .sv-col > i { display: grid; place-items: center; padding-top: 2px; font: inherit; font-style: normal; }
+.sv-col > b { background: #fff; color: var(--ink); }
+.sv-col > i { background: var(--ink); color: #fff; }
+.sv-col:active { translate: 0 2px; box-shadow: 0 1px 0 var(--ink); }
+/* Le partage choisi : cerclé de jaune, ses deux moitiés au jaune et à l'encre */
+.sv-col--on { border-color: var(--ink); box-shadow: 0 0 0 3px var(--jaune), 0 0 0 5.5px var(--ink); z-index: 1; }
+.sv-col--on > b { background: var(--jaune); }
+.sv-col--on > i { color: var(--jaune); }
+/* Impossible ici (bille bloquée, maison dépassée) : la colonne s'efface, mais dit pourquoi si on la touche */
+.sv-col[aria-disabled='true'] { box-shadow: none; opacity: .3; }
+.sv-col:focus-visible, .sv-way > button:focus-visible, .sv-pas button:focus-visible { outline: 3px solid var(--bleu); outline-offset: 2px; }
+/* Case étroite : deux rangées de quatre colonnes, chacune avec ses deux billes à gauche (les dominos restent larges sous le doigt) */
+@container sept (max-width: 335px) {
+  .sv:not(.sv--plat) .sv-tab { display: grid; grid-template-columns: 43px repeat(4, minmax(0, 1fr)); grid-auto-rows: 50px; }
+  .sv:not(.sv--plat) .sv-tab__qui { width: auto; }
+  .sv:not(.sv--plat) .sv-tab__qui--bis { display: flex; }
+  .sv:not(.sv--plat) .sv-col { height: auto; font-size: 22px; }
 }
-.seven-pill > i, .sv-chip > i { display: inline-grid; place-items: center; width: 14px; height: 14px; border-radius: 50%; background: var(--ink); color: #fff; font: 900 9px/1 var(--text); font-style: normal; }
-.seven-pill--home { background: var(--c); }
-.seven-pill--lap { border-style: dashed; }
-.sv-ic { display: inline-flex; width: 10px; height: 10px; flex: none; }
-.sv-ic > svg { width: 100%; height: 100%; }
-.home-label {
-  position: absolute; z-index: 1040; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 3px; padding: 3px 7px 2px 5px;
-  border-radius: 999px; background: #fff; border: 2px solid var(--ink); color: var(--ink); font: 900 10px/1 var(--text); white-space: nowrap;
-  pointer-events: none;
+/* Une bille devant sa maison : elle rentre, ou elle refait un tour */
+.sv-way { display: flex; align-items: center; gap: 6px; }
+.sv-way > .sv-qui { flex: none; }
+.sv-way > button {
+  flex: 1 1 0; min-width: 0; height: 36px; padding: 1px 4px 0; border: 2.5px solid var(--ink); border-radius: 11px; background: #fff; color: var(--ink);
+  font: 800 13px/1 var(--text); cursor: pointer; box-shadow: 0 3px 0 var(--ink);
 }
-/* Dans la consigne : « Le 7 » suivi des billes placées */
-.sv-chip {
-  display: inline-flex; align-items: center; gap: 2px; margin-left: 5px; padding: 2px 7px 1px 2px; border-radius: 999px; vertical-align: 2px;
-  background: #fff; box-shadow: inset 0 0 0 2px var(--ink); font: 900 12px/1 var(--text); letter-spacing: 0; color: var(--ink); white-space: nowrap;
-}
-.sv-chip > i { width: 15px; height: 15px; font-size: 9.5px; }
-.sv-chip .sv-ic { width: 11px; height: 11px; }
-.sv-chip--home { background: var(--c); }
-.sv-chip--lap { box-shadow: none; outline: 2px dashed var(--ink); outline-offset: -2px; }
-@media (prefers-reduced-motion: reduce) { .dest-tag { animation: none; } }
-/* Mode manette : les arrivées du 7 en boutons */
-.pad-dests { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; min-height: 0; overflow-y: auto; padding-bottom: 5px; }
-.pad-dest { display: flex; align-items: center; gap: 8px; padding: 9px 10px; border: 2.5px solid var(--ink); border-radius: 14px; background: #fff; color: var(--ink); font: 800 12px/1.2 var(--text); text-align: left; cursor: pointer; box-shadow: 0 3px 0 var(--ink); }
-.pad-dest > b { font: 400 24px/1 var(--fx); padding-top: 2px; flex: none; }
-.pad-dest--home { background: var(--jaune); }
-.pad-dest--lap { border-style: dashed; box-shadow: none; }
+.sv-way > button[aria-pressed='true'] { background: var(--jaune); }
+/* Refaire un tour ou défausser : les mêmes boutons que pour les autres cartes, sur une ligne */
+.sv-ask { flex-wrap: nowrap; gap: 7px; }
+.sv-ask > button { flex: 1 1 auto; min-width: 0; padding: 3px 6px 0; font-size: 20px; white-space: nowrap; }
+/* Variante (trois billes ou plus) : les pas se donnent un à un */
+.sv-pas { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; align-items: center; }
+.sv-pas__l { display: flex; align-items: center; gap: 6px; }
+.sv-pas__l > .sv-qui { flex: none; width: 43px; height: 34px; }
+.sv-pas__l > b { flex: 1; text-align: center; font: 400 27px/1 var(--fx); padding-top: 3px; }
+.sv-pas__l > button { flex: none; width: 38px; height: 36px; padding: 0 0 2px; border: 2.5px solid var(--ink); border-radius: 11px; background: #fff; color: var(--ink); font: 900 20px/1 var(--text); cursor: pointer; box-shadow: 0 3px 0 var(--ink); }
+.sv-pas__l > button:disabled { opacity: .3; box-shadow: none; cursor: default; }
+.sv-pas__reste { font: 800 12.5px/1.2 var(--text); color: var(--ink-2); }
+/* Dans la consigne : une ligne par bille du partage, sa pastille devant */
+.sv-ligne { display: block; }
+.sv-ligne + .sv-ligne { margin-top: 3px; }
+.sv-ligne--note { font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { .sv { animation: none; } .hand { transition: none; } }
 
 /* ---- Journal des derniers coups ---- */
 /* Dans la pause : les règles et les derniers coups, côte à côte */
