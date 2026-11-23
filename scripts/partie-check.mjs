@@ -20,6 +20,9 @@ page.on('pageerror', (e) => errors.push(String(e)));
 const shot = async (name) => { await page.screenshot({ path: join(out, `${mode}j-${name}.png`) }); console.log('capturé', name); };
 const hint = () => page.locator('.g-hint b').innerText();
 
+// Rien ne part vers la vraie base : requêtes et connexion directe (WebSocket) sont coupées avant le chargement.
+await page.route(/(googleapis\.com|firebasedatabase\.app|firebaseio\.com)/, (r) => r.abort());
+await page.routeWebSocket(/(firebasedatabase\.app|firebaseio\.com)/, (ws) => ws.close());
 // Partie locale contre les robots : on coupe le réseau une fois l'app chargée.
 await page.goto(`${base}#/accueil`);
 await page.context().setOffline(true);
@@ -39,10 +42,10 @@ await shot('02-echange');
 await page.getByRole('button', { name: 'Donner' }).click();
 
 const myTurn = async () => {
-  for (let k = 0; k < 60 && (await hint()) !== 'À ton tour !'; k++) await page.waitForTimeout(500);
+  for (let k = 0; k < 60 && !(await hint()).startsWith('À toi'); k++) await page.waitForTimeout(500);
   await page.waitForTimeout(1600);
 };
-/** Touche la carte de rang `r`, choisit une bille (et pour le 7, une arrivée) si besoin, capture l'aperçu puis joue. */
+/** Touche la carte de rang `r`, choisit une bille (et pour le 7, un partage dans son tableau) si besoin, capture l'aperçu puis joue. */
 const play = async (r, tag) => {
   await page.locator('.hand .pcard', { has: page.locator('.pcard__rank', { hasText: new RegExp(`^${r}$`) }) }).first().click();
   await page.waitForTimeout(350);
@@ -50,8 +53,9 @@ const play = async (r, tag) => {
     await page.locator('.pawn--pick').first().click();
     await page.waitForTimeout(600);
   }
-  if (!(await page.locator('.g-play:not([hidden])').count()) && (await page.locator('.dest-tag').count())) {
-    await page.locator('.dest-tag').last().click();
+  const cols = page.locator('.sv-col:not([aria-disabled="true"])');
+  if (!(await page.locator('.g-play:not([hidden])').count()) && (await cols.count())) {
+    await cols.last().click();
     await page.waitForTimeout(600);
   }
   await page.waitForTimeout(500);
