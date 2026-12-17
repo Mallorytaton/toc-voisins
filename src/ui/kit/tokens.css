@@ -89,6 +89,10 @@
 *::-webkit-scrollbar { display: none; }
 html, body { margin: 0; padding: 0; }
 /* Pas de zoom par double toucher ni de défilement élastique : l'app reste fixe comme une vraie app. */
+/* La couleur des barres du téléphone (src/ui/fond.ts) */
+.lisere { position: fixed; left: 0; right: 0; height: 4px; z-index: 5000; pointer-events: none; }
+.lisere--top { top: 0; }
+.lisere--bottom { bottom: 0; }
 html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 
 /* Portrait seulement : si le téléphone est tourné (iPhone, ou navigateur), l'app pivote à l'inverse

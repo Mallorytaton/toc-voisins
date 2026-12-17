@@ -3599,8 +3599,8 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
       // Après la partie, on continue de discuter avec la table.
       src.chat && !watching ? endBar : null,
       watching ? null : h('div', { class: 'victory__links' },
-        highlights.length ? h('button', { class: 'victory__link', type: 'button', onclick: () => replayHighlights(st, won) }, icon(ICONS.play, 15, 0), h('span', null, 'Revoir les moments forts')) : null,
-        h('button', { class: 'victory__link', type: 'button', onclick: () => { closeVictory(); o.onQuit(); } }, 'Retour à la une')));
+        highlights.length ? h('button', { class: 'btn btn--white btn--sm', type: 'button', 'aria-label': 'Revoir les moments forts', onclick: () => replayHighlights(st, won) }, icon(ICONS.play, 15, 0), 'Moments forts') : null,
+        h('button', { class: 'btn btn--white btn--sm', type: 'button', onclick: () => { closeVictory(); o.onQuit(); } }, 'Retour à la une')));
     victoryEl = h('div', { class: 'victory' + (p.won ? '' : ' victory--lost'), role: 'dialog', 'aria-label': p.won ? 'Victoire' : 'Partie perdue', style: { '--vc': p.color } },
       h('span', { class: 'victory__rays' }),
       h('div', { class: 'victory__frame' }, victoryInner));

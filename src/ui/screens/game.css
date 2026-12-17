@@ -705,12 +705,9 @@ html.in-game, html.in-game body { overflow: hidden; height: 100%; min-height: 0;
 .victory__votes { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; }
 .victory__vote { padding: 3px 8px 2px; border: 2px solid var(--ink); border-radius: 999px; background: rgba(255, 255, 255, .5); font: 800 11px/1.2 var(--text); }
 .victory__vote--ok { background: #fff; }
-.victory__links { align-self: stretch; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 18px; flex: none; margin-top: 6px; }
-.victory__link > span[aria-hidden] > svg { fill: currentColor; stroke: none; }
-.victory__link { text-decoration: none; }
-.victory__link > span:not([aria-hidden]), .victory__link:not(:has(> span)) { text-decoration: underline; text-underline-offset: 3px; }
-.victory__link { position: relative; min-height: 44px; border: none; background: none; padding: 0 2px; display: inline-flex; align-items: center; gap: 6px; color: var(--ink); font: 800 13.5px/1 var(--text); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
-.victory--lost .victory__link { color: #fff; }
+.victory__links { align-self: stretch; display: flex; align-items: center; gap: 12px; flex: none; margin-top: 6px; padding-bottom: 4px; }
+.victory__links > .btn { flex: 1; min-width: 0; gap: 7px; padding-left: 8px; padding-right: 8px; white-space: nowrap; }
+.victory__links > .btn svg { fill: currentColor; stroke: none; }
 .victory__vide { flex: 1; min-height: 6px; }
 /* La barre du chat de la table, comme pendant la partie */
 .victory__chat { position: relative; align-self: stretch; flex: none; height: 46px; border: 3px solid var(--ink); border-radius: 23px; background: #fff; color: var(--ink); box-shadow: 0 4px 0 var(--ink); display: flex; align-items: center; gap: 8px; padding: 0 4px 0 14px; text-align: left; cursor: pointer; }
@@ -720,8 +717,6 @@ html.in-game, html.in-game body { overflow: hidden; height: 100%; min-height: 0;
 .victory__inner--chat .victory__head--3d { height: 104px; }
 .victory__inner--chat .victory__head--3d .mot3d--victoire { width: 276px; top: -10px; }
 .victory__inner--chat .victory__links { margin-top: 0; }
-.victory__link:disabled { opacity: .6; }
-.victory__link .emote-btn__badge { position: static; text-decoration: none; }
 .victory__chatsheet { position: absolute; left: 12px; right: 12px; top: 40px; z-index: 5; padding: 14px; border: 3px solid var(--ink); border-radius: 20px; background: #fff; color: var(--ink); text-align: left; display: flex; flex-direction: column; gap: 8px; box-shadow: 5px 6px 0 var(--ink); animation: tocIn .25s ease-out both; }
 .victory__chatsheet .table-chat__list { height: 300px; }
 /* Film de la partie : bouton pour l'arrêter */
