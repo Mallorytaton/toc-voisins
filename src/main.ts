@@ -26,6 +26,7 @@ import './ui/screens/game.css';
 import './ui/screens/game-fold.css';
 import './ui/album/album.css';
 import { homeScreen, savedMode } from './ui/screens/home';
+import { fondDe } from './ui/fond';
 import { atelierScreen } from './ui/screens/atelier';
 import { albumsScreen, leagueScreen, newLeagueScreen } from './ui/screens/league';
 import { onboardScreen, pickScreen, splashScreen } from './ui/screens/intro';
@@ -168,9 +169,11 @@ function setView(v: View) {
     const f = fitScreen(el, el.dataset.fit === 'tabs' ? 'tabs' : 'fit', big ? { maxW: 1000 } : {});
     cleanup = () => { f.dispose(); c?.(); };
     app.replaceChildren(f.el);
+    fondDe(f.el);
   } else {
     cleanup = c;
     app.replaceChildren(el);
+    fondDe(el);
   }
   window.scrollTo(0, 0);
 }

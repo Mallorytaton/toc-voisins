@@ -52,9 +52,10 @@ async function jouer(page: Page) {
     await c.click({ force: true });
     for (let i = 0; i < 2 && !(await go.count()); i++) {
       await page.waitForTimeout(250);
-      if (await page.locator('.pawn--pick').count()) await page.locator('.pawn--pick').first().click({ force: true });
+      // (Le choix peut se refermer juste avant le toucher : on repasse au tour suivant.)
+      if (await page.locator('.pawn--pick').count()) await page.locator('.pawn--pick').first().click({ force: true, timeout: 1000 }).catch(() => undefined);
       const choix = page.locator('.chips button, .choice button').first();
-      if (!(await go.count()) && (await choix.count())) await choix.click({ force: true });
+      if (!(await go.count()) && (await choix.count())) await choix.click({ force: true, timeout: 1000 }).catch(() => undefined);
     }
   }
   await go.click({ timeout: 5000 });
@@ -206,5 +207,43 @@ for (const mode of ['ouvert', 'saisie'] as const) test(`chat ${mode} : les carte
   expect(vu.boum).toBe(false);
   expect(vu.vols).toBeGreaterThan(10);
   expect(vu.trous).toBeGreaterThan(vu.vols * 0.8);
+  expect(hote.erreurs.concat(ami.erreurs)).toEqual([]);
+});
+
+test('fin de partie : tout tient à l’écran, le chat est sous la main et le fond va jusqu’aux bords', async ({ browser, baseURL }) => {
+  const { f, code, hote, ami } = await table(browser, baseURL!);
+  await donner(hote.page);
+  await donner(ami.page);
+  await expect(hote.page.locator('.g-hint b')).toContainText('À toi', { timeout: 60_000 });
+  await aJour(f, code, ami.page, 15_000);
+  // Un robot rentre la dernière bille de son équipe.
+  const st = structuredClone(salle(f, code)) as unknown as { v: number; turn: number; dealNo: number; handCounts: number[]; pawns: { p: number; fresh: boolean }[][] };
+  st.v++;
+  st.turn = 1;
+  st.handCounts[1] = 1;
+  st.pawns = [0, 1, 2, 3].map((s) => [0, 1, 2, 3].map((i) => ({ p: s === 3 ? 65 + i : s === 1 ? (i < 3 ? 66 + i : 62) : -1, fresh: false })));
+  f.ecrire([[`v2/hands/${code}/1`, { cards: ['2H0'], received: '', deal: st.dealNo }], [`v2/rooms/${code}/state`, st as never]]);
+  for (const { page } of [hote, ami]) await expect(page.locator('.victory')).toBeVisible({ timeout: 30_000 });
+  // La planche la plus haute (quatre cases), sur un petit écran.
+  await ami.page.evaluate(() => {
+    const p = document.querySelector<HTMLElement>('.planche')!, g = p.querySelector('.planche__grid') ?? p.insertBefore(Object.assign(document.createElement('div'), { className: 'planche__grid' }), p.children[1]);
+    p.classList.remove('planche--courte');
+    g.replaceChildren(...[0, 1, 2].map((i) => Object.assign(document.createElement('div'), { className: 'case' + (i ? '' : ' case--wide') })));
+  });
+  for (const [width, height] of [[393, 852], [393, 660], [375, 667]]) {
+    await ami.page.setViewportSize({ width, height: height - 1 });
+    await ami.page.setViewportSize({ width, height });
+    await expect.poll(() => ami.page.evaluate(() => Math.max(...[...document.querySelectorAll('.victory__actions, .victory__chat, .victory__links')].map((e) => e.getBoundingClientRect().bottom)) - innerHeight)).toBeLessThanOrEqual(0);
+    // (La planche arrive en glissant ; elle est légèrement penchée, d'où les quelques pixels.)
+    await expect.poll(() => ami.page.evaluate(() => Math.round(document.querySelector('.planche')!.getBoundingClientRect().bottom - document.querySelector('.victory__actions')!.getBoundingClientRect().top)), { timeout: 4000 }).toBeLessThan(8);
+  }
+  const fonds = () => ami.page.evaluate(() => [getComputedStyle(document.body).backgroundColor, getComputedStyle(document.documentElement).backgroundColor, getComputedStyle(document.querySelector('.victory')!).backgroundColor]);
+  expect(new Set(await fonds()).size).toBe(1);
+  // Le message de l'un se lit sur la barre de l'autre.
+  await hote.page.locator('.victory__chat').click();
+  await hote.page.locator('.victory__chatsheet input').fill('On remet ça ?');
+  await hote.page.getByRole('button', { name: 'Envoyer' }).click();
+  await expect(ami.page.locator('.victory__chat')).toContainText('On remet ça ?', { timeout: 10_000 });
+  if (process.env.TOC_PHOTOS) await ami.page.screenshot({ path: `${process.env.TOC_PHOTOS}/pastille.png` });
   expect(hote.erreurs.concat(ami.erreurs)).toEqual([]);
 });

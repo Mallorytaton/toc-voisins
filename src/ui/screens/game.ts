@@ -29,6 +29,7 @@ import { type MascotMood, mascot } from '../mascot';
 import { openTableSheet } from '../table-invite';
 import { allowLandscape } from '../orientation';
 import { type Pose, type Shape, closedFoldable, noteOpened, panes as foldPanes, pose as foldPose, shapeOf, viewSize, watchFold } from '../fold';
+import { fond } from '../fond';
 import { type Planche, type PlancheActor, type PlancheCase, burstEl, plancheDouble, plancheEl, sharePlanche } from '../planche';
 import { GAINS } from '../../app/progress';
 
@@ -264,9 +265,28 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     if (victoryInner && !victoryInner.dataset.pli) {
       const fr = victoryInner.parentElement!, w = fr.clientWidth, ht = fr.clientHeight;
       const s = Math.min(w / STAGE_W, ht / STAGE_H);
-      victoryInner.style.transform = `translate(${(w - STAGE_W * s) / 2}px,${Math.max(0, (ht - STAGE_H * s) / 2)}px) scale(${s})`;
+      victoryInner.style.transform = `translate(${(w - STAGE_W * s) / 2}px,0) scale(${s})`;
+      // Le contenu prend toute la hauteur : le titre en haut, les boutons et le chat en bas.
+      victoryInner.style.height = `${ht / s}px`;
+      calerFin();
     }
   };
+  /** Fin de partie : tout doit se voir d'un coup. Quand la hauteur manque, c'est la planche qui rapetisse, jamais les boutons ni le chat. */
+  function calerFin() {
+    const pl = victoryInner?.querySelector<HTMLElement>(':scope > .planche'), bas = victoryInner && [...victoryInner.querySelectorAll<HTMLElement>(':scope > .victory__actions, :scope > .victory__links')].pop();
+    if (!victoryInner || !pl || !bas || victoryInner.dataset.pli) return;
+    pl.style.width = pl.style.margin = pl.style.transform = '';
+    const large = pl.offsetWidth, trop = bas.offsetTop + bas.offsetHeight + 8 - victoryInner.clientHeight;
+    // De la place en trop : la planche se pose au milieu de ce qui reste, au lieu de laisser un trou sous elle.
+    if (trop <= 0) { pl.style.marginTop = `${Math.round(((victoryInner.querySelector<HTMLElement>(':scope > .victory__vide')?.offsetHeight ?? 6) - 6) * 0.45)}px`; return; }
+    // Plus large puis réduite d'autant : elle garde toute la largeur de l'écran.
+    const place = pl.offsetHeight - trop;
+    let k = place / pl.offsetHeight;
+    for (let i = 0; i < 3; i++) { pl.style.width = `${large / k}px`; k = Math.min(1, Math.max(0.6, place / pl.offsetHeight)); }
+    pl.style.width = `${large / k}px`;
+    pl.style.margin = `0 ${(large - large / k) / 2}px ${place - pl.offsetHeight}px`;
+    pl.style.transform = `scale(${k})`;
+  }
   allowLandscape(true);
   // Pendant une partie, la page ne défile pas (sinon l'iPhone peut la décaler en tournant).
   document.documentElement.classList.add('in-game');
@@ -464,9 +484,9 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
   // Fin de partie en grand : tout l'écran aux couleurs de l'équipe gagnante.
   let victoryEl: HTMLElement | null = null;
   // Barre d'état de l'app installée : elle prend la couleur de l'écran de fin, puis retrouve la sienne.
-  const themeMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
   let themeBefore: string | null = null;
-  const setTheme = (col: string) => { if (!themeMeta) return; themeBefore ??= themeMeta.content; themeMeta.content = col; };
+  let finVue: ResizeObserver | null = null;
+  const setTheme = (col: string) => { const avant = fond(col); themeBefore ??= avant; };
   /** Revanche en ligne : le bouton et qui est d'accord, mis à jour à chaque changement dans la salle. */
   let rematchUi: { btn: HTMLButtonElement; who: HTMLElement } | null = null;
   const renderRematch = () => {
@@ -477,6 +497,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     rematchUi.btn.disabled = !!mine;
     rematchUi.who.replaceChildren(...votes.map((x) =>
       h('span', { class: 'victory__vote' + (x.ok ? ' victory__vote--ok' : '') }, `${x.ok ? '✓' : '…'} ${x.me ? 'Toi' : x.name}`)));
+    calerFin();
   };
   /** L'écran de fin en double page est affiché : il a emprunté la table (messages, réactions) à la grille de la partie. */
   let victorySpread = false;
@@ -484,6 +505,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
   let lastEnd: { st: GameState; won: boolean } | null = null;
   const closeVictory = () => {
     rematchUi = null;
+    finVue?.disconnect();
     closeEndChat();
     victoryEl?.remove();
     victoryEl = null;
@@ -493,7 +515,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
       // La table retourne à sa place dans la grille de la partie.
       if (fold) requestAnimationFrame(() => { if (!disposed) fit(); });
     }
-    if (themeMeta && themeBefore !== null) themeMeta.content = themeBefore;
+    if (themeBefore !== null) fond(themeBefore);
     themeBefore = null;
   };
   /** Les bandeaux (« À toi de jouer ! ») passent sous le plateau, sur la consigne ; sur un pliant, en travers du plateau. */
@@ -914,6 +936,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
   }, 300));
   chatForm.addEventListener('submit', () => { if (drawerOpen) chatInput.focus(); });
   let unread = 0;
+  const endLine = h('span', { class: 'chat-drawer__last chat-drawer__last--empty' }, 'Discuter avec la table');
   const renderChat = (lines: TableMsg[]) => {
     chatList.replaceChildren(...(lines.length ? lines.slice(-40).map((m) => h('div', { class: 'table-chat__line' + (m.mine ? ' table-chat__line--me' : '') },
       h('b', { style: { color: m.seat >= 0 ? COL[SEAT_COLORS[N][m.seat]].c : 'var(--ink-2)' } }, m.mine ? 'Toi' : m.name), h('span', null, typo(m.t))))
@@ -922,9 +945,10 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     chatFeed = lines.map((m) => ({ seat: m.seat, name: m.name, t: m.t, at: m.at, mine: m.mine }));
     renderFeed();
     const last = lines[lines.length - 1];
-    lastLine.classList.toggle('chat-drawer__last--empty', !last);
-    lastLine.replaceChildren(...(last ? [h('b', { style: { color: last.seat >= 0 ? COL[SEAT_COLORS[N][last.seat]].d : 'var(--ink-2)' } }, last.mine ? 'Toi' : last.name), h('span', null, typo(last.t))]
-      : ['Chat de la table : écris aux autres']));
+    for (const [l, vide] of [[lastLine, 'Chat de la table : écris aux autres'], [endLine, 'Discuter avec la table']] as const) {
+      l.classList.toggle('chat-drawer__last--empty', !last);
+      l.replaceChildren(...(last ? [h('b', { style: { color: last.seat >= 0 ? COL[SEAT_COLORS[N][last.seat]].d : 'var(--ink-2)' } }, last.mine ? 'Toi' : last.name), h('span', null, typo(last.t))] : [vide]));
+    }
   };
   const setEmotes = (open: boolean) => {
     emotePop.hidden = !open;
@@ -937,8 +961,9 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     else if (!open && fold && fold !== 'book') chatInput.blur();
     if (open && !drawerOn) { unread = 0; showUnread(); chatList.scrollTop = chatList.scrollHeight; }
   };
-  /** Écran de fin : bouton « Discuter avec la table » et sa pastille. */
-  const endBadge = h('span', { class: 'emote-btn__badge', hidden: true });
+  /** Écran de fin : la même barre de chat que pendant la partie (dernier message, pastille des non-lus). */
+  const endBadge = h('span', { class: 'emote-btn__badge chat-drawer__badge', hidden: true });
+  const endBar = h('button', { class: 'victory__chat', type: 'button', 'aria-label': 'Discuter avec la table', onclick: () => openEndChat() }, endLine, endBadge, h('span', { class: 'chat-drawer__write', 'aria-hidden': 'true' }, 'Écrire'));
   const showUnread = () => {
     for (const b of [chatBadge, endBadge, drawerBadge]) { b.textContent = String(unread); b.hidden = !unread; }
   };
@@ -3557,29 +3582,33 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
       icon(ICONS.share, 22, 2.8), 'Partager') as HTMLButtonElement;
     // Le fond (couleur, rayons, confettis) couvre tout l'écran, encoche et bas compris ;
     // le contenu suit l'échelle de la scène, comme le plateau.
-    victoryInner = h('div', { class: 'victory__inner' },
+    victoryInner = h('div', { class: 'victory__inner' + (src.chat && !watching ? ' victory__inner--chat' : '') },
       h('div', { class: 'victory__head' + (p.won && motPret('victoire') ? ' victory__head--3d' : '') },
         p.won && motPret('victoire') ? mot3d('victoire', p.title) : h('span', { class: 'victory__title' + (p.title.length > 10 ? ' victory__title--long' : '') }, p.title),
         h('div', { class: 'victory__duo' },
           p.won && !calm() ? film('coupe', 86, { ms: 2600, boucle: true, style: { position: 'relative' } }) : null,
           ...p.duo.map((a) => avatar(a.char, a.color, 58, a.humeur)))),
       plancheEl(p),
-      h('div', { style: { flex: 1, minHeight: 6 } }),
+      h('div', { class: 'victory__vide' }),
       h('div', { class: 'victory__actions' },
         watching ? button('Fermer', 'white', closeVictory, { size: 'md', block: true })
           // En ligne, la revanche part quand tout le monde a dit oui.
           : src.voteRematch ? rematchBox()
             : button('Revanche !', 'yellow', () => { closeVictory(); src.rematch(); }, { size: 'md', block: true }),
         watching ? null : shareBtn),
+      // Après la partie, on continue de discuter avec la table.
+      src.chat && !watching ? endBar : null,
       watching ? null : h('div', { class: 'victory__links' },
         highlights.length ? h('button', { class: 'victory__link', type: 'button', onclick: () => replayHighlights(st, won) }, icon(ICONS.play, 15, 0), h('span', null, 'Revoir les moments forts')) : null,
-        // Après la partie, on continue de discuter avec la table.
-        src.chat ? h('button', { class: 'victory__link', type: 'button', onclick: openEndChat }, 'Discuter avec la table', endBadge) : null,
         h('button', { class: 'victory__link', type: 'button', onclick: () => { closeVictory(); o.onQuit(); } }, 'Retour à la une')));
     victoryEl = h('div', { class: 'victory' + (p.won ? '' : ' victory--lost'), role: 'dialog', 'aria-label': p.won ? 'Victoire' : 'Partie perdue', style: { '--vc': p.color } },
       h('span', { class: 'victory__rays' }),
       h('div', { class: 'victory__frame' }, victoryInner));
     root.append(victoryEl);
+    // Les barres du téléphone vont et viennent sans toujours prévenir : le cadre, lui, change de taille.
+    finVue?.disconnect();
+    finVue = new ResizeObserver(() => fit());
+    finVue.observe(victoryInner.parentElement!);
     renderRematch();
     fit();
     setTheme(p.color);

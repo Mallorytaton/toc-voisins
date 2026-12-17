@@ -648,7 +648,7 @@ html.in-game, html.in-game body { overflow: hidden; height: 100%; min-height: 0;
 .victory__duo > :first-child { rotate: -8deg; }
 .victory__duo > :last-child { rotate: 8deg; margin-left: -8px; margin-top: 8px; }
 /* La planche : une page blanche cernée d'encre, avec ses cases */
-.planche { position: relative; align-self: stretch; flex: none; border: 3px solid var(--ink); border-radius: 10px; background: var(--paper); box-shadow: 6px 7px 0 var(--ink); padding: 10px 10px 9px; display: flex; flex-direction: column; gap: 8px; text-align: left; rotate: 1.2deg; }
+.planche { position: relative; align-self: stretch; flex: none; transform-origin: 50% 0; border: 3px solid var(--ink); border-radius: 10px; background: var(--paper); box-shadow: 6px 7px 0 var(--ink); padding: 10px 10px 9px; display: flex; flex-direction: column; gap: 8px; text-align: left; rotate: 1.2deg; }
 .planche__kicker { font: 900 9.5px/1 var(--text); letter-spacing: .1em; text-transform: uppercase; }
 .planche__title { font: 400 27px/1 var(--fx); letter-spacing: .03em; color: var(--rouge-txt); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .planche__head { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; }
@@ -711,6 +711,15 @@ html.in-game, html.in-game body { overflow: hidden; height: 100%; min-height: 0;
 .victory__link > span:not([aria-hidden]), .victory__link:not(:has(> span)) { text-decoration: underline; text-underline-offset: 3px; }
 .victory__link { position: relative; min-height: 44px; border: none; background: none; padding: 0 2px; display: inline-flex; align-items: center; gap: 6px; color: var(--ink); font: 800 13.5px/1 var(--text); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .victory--lost .victory__link { color: #fff; }
+.victory__vide { flex: 1; min-height: 6px; }
+/* La barre du chat de la table, comme pendant la partie */
+.victory__chat { position: relative; align-self: stretch; flex: none; height: 46px; border: 3px solid var(--ink); border-radius: 23px; background: #fff; color: var(--ink); box-shadow: 0 4px 0 var(--ink); display: flex; align-items: center; gap: 8px; padding: 0 4px 0 14px; text-align: left; cursor: pointer; }
+.victory__chat:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
+.victory__chat > .chat-drawer__write { display: inline-flex; align-items: center; }
+/* Avec le chat et les votes, la place est comptée : le titre se resserre */
+.victory__inner--chat .victory__head--3d { height: 104px; }
+.victory__inner--chat .victory__head--3d .mot3d--victoire { width: 276px; top: -10px; }
+.victory__inner--chat .victory__links { margin-top: 0; }
 .victory__link:disabled { opacity: .6; }
 .victory__link .emote-btn__badge { position: static; text-decoration: none; }
 .victory__chatsheet { position: absolute; left: 12px; right: 12px; top: 40px; z-index: 5; padding: 14px; border: 3px solid var(--ink); border-radius: 20px; background: #fff; color: var(--ink); text-align: left; display: flex; flex-direction: column; gap: 8px; box-shadow: 5px 6px 0 var(--ink); animation: tocIn .25s ease-out both; }

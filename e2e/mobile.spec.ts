@@ -15,10 +15,17 @@ test.beforeEach(async ({ page }) => {
 
 function watchErrors(page: Page) {
   const errors: string[] = [];
-  page.on('pageerror', (e) => errors.push(String(e)));
+  // Firebase, bloqué, ouvre parfois un cadre vide : les scripts de préparation du test y tournent aussi, sans accès au stockage.
+  page.on('pageerror', (e) => !String(e).includes("Failed to read the 'localStorage' property from 'Window': Access is denied") && errors.push(String(e)));
   // Les requêtes Firebase bloquées exprès par le test ne comptent pas.
   page.on('console', (m) => m.type() === 'error' && !m.text().startsWith('Failed to load resource') && errors.push(m.text()));
   return errors;
+}
+
+/** Coupe le réseau, une fois l'app installée pour jouer sans lui (avant, la coupure tomberait en plein téléchargement). */
+async function couperReseau(page: Page, context: BrowserContext) {
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+  await context.setOffline(true);
 }
 
 /** Aucun défilement horizontal : tout tient dans la largeur du téléphone. */
@@ -43,7 +50,7 @@ async function openLocalGame(page: Page, context: BrowserContext) {
   await page.addInitScript((p) => localStorage.setItem('toc.profile', JSON.stringify(p)), PROFILE);
   await page.goto('./?debug#/accueil');
   await expect(page.getByText('Salut Frédo !')).toBeVisible();
-  await context.setOffline(true);
+  await couperReseau(page, context);
   await page.getByRole('button', { name: /Nouvelle partie/ }).click();
   await page.getByRole('button', { name: 'Créer une salle · 4 joueurs' }).click();
   await page.getByRole('button', { name: 'Compléter avec des robots' }).click();
@@ -114,7 +121,7 @@ test('partie hors ligne contre les robots', async ({ page, context }) => {
   await page.addInitScript((p) => localStorage.setItem('toc.profile', JSON.stringify(p)), PROFILE);
   await page.goto('./#/accueil');
   await expect(page.getByText('Salut Frédo !')).toBeVisible();
-  await context.setOffline(true);
+  await couperReseau(page, context);
   await page.getByRole('button', { name: /Nouvelle partie/ }).click();
   await page.getByRole('button', { name: 'Créer une salle · 4 joueurs' }).click();
   await page.getByRole('button', { name: 'Compléter avec des robots' }).click();
@@ -182,7 +189,7 @@ test('retour haptique : la donne, une carte, « Donner » et « à toi » font v
   }, PROFILE);
   const vibrations = () => page.evaluate(() => (window as unknown as { __vib: unknown[] }).__vib);
   await page.goto('./#/accueil');
-  await context.setOffline(true);
+  await couperReseau(page, context);
   await page.getByRole('button', { name: /Nouvelle partie/ }).click();
   await page.getByRole('button', { name: 'Créer une salle · 4 joueurs' }).click();
   await page.getByRole('button', { name: 'Compléter avec des robots' }).click();
@@ -221,7 +228,7 @@ test('retour haptique sur iPhone : chaque geste bascule un vrai interrupteur, et
   }, PROFILE);
   const tics = () => page.evaluate(() => (window as unknown as { __tics: boolean[] }).__tics);
   await page.goto('./#/accueil');
-  await context.setOffline(true);
+  await couperReseau(page, context);
   await page.getByRole('button', { name: /Nouvelle partie/ }).click();
   await page.getByRole('button', { name: 'Créer une salle · 4 joueurs' }).click();
   await page.getByRole('button', { name: 'Compléter avec des robots' }).click();
@@ -266,7 +273,7 @@ test('retour haptique sur iPhone : chaque geste bascule un vrai interrupteur, et
 test('écran de jeu à 6 joueurs : 96 trous et 24 billes', async ({ page, context }) => {
   await page.addInitScript((p) => localStorage.setItem('toc.profile', JSON.stringify(p)), PROFILE);
   await page.goto('./#/accueil');
-  await context.setOffline(true);
+  await couperReseau(page, context);
   // « Nouvelle partie », puis un toucher sur « 6 joueurs » crée la salle.
   await page.getByRole('button', { name: /Nouvelle partie/ }).click();
   await page.getByRole('button', { name: 'Créer une salle · 6 joueurs' }).click();
@@ -280,4 +287,25 @@ test('écran de jeu à 6 joueurs : 96 trous et 24 billes', async ({ page, contex
   await expect(page.locator('.board .hole')).toHaveCount(96 + 6 * 8);
   await expect(page.locator('.board .pawn')).toHaveCount(24);
   await expect(page.locator('.seat-av')).toHaveCount(6);
+});
+
+test('le fond de la page et la barre d’état prennent la couleur de chaque écran', async ({ page }) => {
+  await page.addInitScript((p) => localStorage.setItem('toc.profile', JSON.stringify(p)), PROFILE);
+  await page.goto('./');
+  const vus = new Set<string>();
+  for (const r of ['/accueil', '/amis', '/classement', '/albums', '/boutique', '/atelier', '/solo?n=4']) {
+    await page.evaluate((h) => { location.hash = h; }, r);
+    await page.waitForTimeout(900);
+    const c = await page.evaluate(() => {
+      const e = document.querySelector('.game, .fit')!, hex = document.createElement('i');
+      hex.style.color = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')!.content;
+      document.body.append(hex);
+      const barre = getComputedStyle(hex).color;
+      hex.remove();
+      return { ecran: getComputedStyle(e).backgroundColor, page: getComputedStyle(document.body).backgroundColor, racine: getComputedStyle(document.documentElement).backgroundColor, barre };
+    });
+    expect(c, r).toEqual({ ecran: c.ecran, page: c.ecran, racine: c.ecran, barre: c.ecran });
+    vus.add(c.ecran);
+  }
+  expect(vus.size).toBeGreaterThan(3);
 });
