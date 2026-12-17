@@ -810,6 +810,8 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
   let drawerOpen = false;
   /** Le chat est-il sous les yeux ? (sinon les messages qui arrivent comptent comme pas lus) Sur un pliant, toujours : la table a sa place. */
   const chatVisible = () => (fold ? true : drawerOn ? drawerOpen : !chatPop.hidden);
+  /** On lit ou on écrit dans le chat : aucune page ni case ne passe devant, les animations restent sur le plateau. */
+  const chatOccupe = () => (fold ? document.activeElement === chatInput : drawerOn ? drawerOpen : !chatPop.hidden);
   /** Range la liste et le champ du chat là où ils s'affichent selon la mise en page. */
   const homeChat = () => {
     if (!drawerOn) return void chatPop.append(chatList, chatForm);
@@ -821,6 +823,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     if (!drawerOn) return;
     drawerPanel.hidden = !!fold || !drawerOpen;
     drawerBar.hidden = !!fold || drawerOpen;
+    root.classList.toggle('game--chat', !fold && drawerOpen);
   };
   const setDrawer = (open: boolean, write = false) => {
     if (!drawerOn) return;
@@ -2509,6 +2512,8 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
    */
   const moment = async (t: string, by = -1, hit: number[] = [], text = '') => {
     sfx('moment');
+    // Le chat a pris la place de la case : le mot suffit, juste au-dessus.
+    if (chatOccupe()) return toast(t, 2400);
     const oops = t.startsWith('OUPS');
     const el = h('div', { class: 'g-moment', 'aria-hidden': 'true' },
       h('div', { class: 'g-moment__case', style: { '--mc': by >= 0 && avEls[by].color === 'blue' ? 'var(--rouge)' : 'var(--bleu)' } },
@@ -2906,7 +2911,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
   };
   // ---------- Les cartes en vol (src/ui/board/cartes3d.ts) ----------
   // Elles vivent dans un calque posé sur tout l'écran : chaque place est donc donnée dans le repère de l'écran de jeu.
-  const vol3d = cartes3d(root);
+  const vol3d = cartes3d(root, '.chat-drawer__panel, .pop, .pli__boite, .pli__saisie');
   /** Peut-on montrer les cartes en volume ? (sinon, la carte plate d'avant ; en manette, la table est sur la tablette) */
   const volOk = () => vol3d.pret && layout !== 'manette' && !calm();
   /** Un point de la scène, dans le repère de l'écran de jeu, avec l'échelle de la scène. */
@@ -3187,7 +3192,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
       const victims = hitSeats.filter((s) => s !== seat);
       // Ton doublé, ta vengeance : le moment fort se sent aussi.
       if (tag && !tag.startsWith('OUPS')) feel('bravo');
-      if (victims.length && boumPageOn()) await boumPage(seat, victims, move.card, tag, replay !== undefined, next);
+      if (victims.length && boumPageOn() && !chatOccupe()) await boumPage(seat, victims, move.card, tag, replay !== undefined, next);
       else if (tag) await moment(tag, seat, victims, momentText(tag, seat, hitSeats));
     }
     // Maison : la bille qui file droit au fond, ou un joueur qui vient de rentrer sa dernière bille.

@@ -164,3 +164,47 @@ test('réseau très lent au réveil : la connexion a le temps de se refaire', as
   await aJour(f, code, ami.page, 45_000);
   expect(f.ouvertures(ami.ctx)).toBeLessThanOrEqual(3);
 });
+
+for (const mode of ['ouvert', 'saisie'] as const) test(`chat ${mode} : les cartes en vol et le BOUM ne passent pas devant`, async ({ browser, baseURL }) => {
+  const { f, code, hote, ami } = await table(browser, baseURL!);
+  await donner(hote.page);
+  await donner(ami.page);
+  await expect(hote.page.locator('.g-hint b')).toContainText('À toi', { timeout: 60_000 });
+  await aJour(f, code, ami.page, 15_000);
+  await ami.page.evaluate(() => localStorage.setItem('toc.boum', 'oui'));
+  // Zoé ouvre le chat ; un robot abat un 6 et renvoie la bille de Fredo.
+  await ami.page.waitForTimeout(2500);
+  await ami.page.locator(mode === 'saisie' ? '.chat-drawer__write' : '.chat-drawer__last').click();
+  await expect(ami.page.locator('.chat-drawer__panel')).toBeVisible();
+  await ami.page.evaluate(() => {
+    const w = window as unknown as { __vu: { boum: boolean; vols: number; trous: number } }, c = document.querySelector<HTMLElement>('.cartes3d')!;
+    w.__vu = { boum: false, vols: 0, trous: 0 };
+    const regarder = () => {
+      const p = document.querySelector('.chat-drawer__panel')!.getBoundingClientRect();
+      if (document.querySelector('.g-boum, .g-moment')) w.__vu.boum = true;
+      // Pendant un vol, le calque des cartes est troué : la découpe doit tomber sur le chat (haut et côté gauche, au pixel près).
+      const m = /Z\s*M\s*([\d.-]+)[ ,]+([\d.-]+)/.exec(c.style.clipPath);
+      if (c.style.clipPath && p.height) w.__vu.vols++;
+      if (m && p.height && Math.abs(Number(m[2]) - p.top) < 2 && Number(m[1]) >= p.left && Number(m[1]) < p.left + 40) w.__vu.trous++;
+      requestAnimationFrame(regarder);
+    };
+    regarder();
+  });
+  const st = structuredClone(salle(f, code)) as unknown as { v: number; turn: number; dealNo: number; handCounts: number[]; pawns: { p: number; fresh: boolean }[][] };
+  st.v++;
+  st.turn = 1;
+  st.handCounts[1] = 1;
+  st.pawns = [0, 1, 2, 3].map(() => [0, 1, 2, 3].map(() => ({ p: -1, fresh: false })));
+  st.pawns[1][0].p = 4;
+  st.pawns[0][0].p = 26;
+  f.ecrire([[`v2/hands/${code}/1`, { cards: ['6H0'], received: '', deal: st.dealNo }], [`v2/rooms/${code}/state`, st as never]]);
+  // Son coup joué et montré en entier : la main revient à Zoé.
+  await expect.poll(() => salle(f, code).turn, { timeout: 20_000 }).toBe(2);
+  await ami.page.waitForTimeout(4500);
+  expect((salle(f, code) as unknown as { pawns: { p: number }[][] }).pawns[0][0].p).toBe(-1);
+  const vu = await ami.page.evaluate(() => (window as unknown as { __vu: { boum: boolean; vols: number; trous: number } }).__vu);
+  expect(vu.boum).toBe(false);
+  expect(vu.vols).toBeGreaterThan(10);
+  expect(vu.trous).toBeGreaterThan(vu.vols * 0.8);
+  expect(hote.erreurs.concat(ami.erreurs)).toEqual([]);
+});

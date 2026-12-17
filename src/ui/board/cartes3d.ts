@@ -108,8 +108,8 @@ const FS = `precision mediump float;uniform sampler2D f;uniform sampler2D d;unif
 void main(){bool dos=!gl_FrontFacing;vec4 c=dos?texture2D(d,vec2(1.-v.x,v.y)):texture2D(f,v);if(o>.5){gl_FragColor=vec4(.086,.075,.122,1.)*c.a*a;return;}
 gl_FragColor=vec4(min(c.rgb*w.x+c.a*w.y,vec3(c.a)),c.a)*a;}`;
 
-/** Le calque des cartes en vol, posé sur tout l'écran de jeu (`hote`). */
-export function cartes3d(hote: HTMLElement): Cartes3d {
+/** Le calque des cartes en vol, posé sur tout l'écran de jeu (`hote`). `dessus` : ce qui reste devant elles (le chat ouvert, un menu). */
+export function cartes3d(hote: HTMLElement, dessus = ''): Cartes3d {
   const el = h('canvas', { class: 'cartes3d', 'aria-hidden': 'true' });
   const gl = calme() ? null : el.getContext('webgl', { alpha: true, antialias: true, premultipliedAlpha: true });
   let ok = !!gl, raf = 0;
@@ -171,6 +171,21 @@ export function cartes3d(hote: HTMLElement): Cartes3d {
     el.height = Math.round(ht * k);
     gl.viewport(0, 0, el.width, el.height);
   };
+  /** Le calque couvre tout l'écran : il est troué là où le chat ou un menu est ouvert, les cartes passent dessous. */
+  let trous = '';
+  const trouer = () => {
+    const o = hote.getBoundingClientRect();
+    let t = '';
+    for (const e of dessus ? hote.querySelectorAll<HTMLElement>(dessus) : []) {
+      const b = e.getBoundingClientRect();
+      if (!b.width || !b.height) continue;
+      const x = b.left - o.left, y = b.top - o.top, r = Math.min(parseFloat(getComputedStyle(e).borderRadius) || 0, b.width / 2, b.height / 2) * (b.width / (e.offsetWidth || b.width)), n = (q: number) => q.toFixed(1);
+      t += `M${n(x + r)} ${n(y)}H${n(x + b.width - r)}a${n(r)} ${n(r)} 0 0 1 ${n(r)} ${n(r)}V${n(y + b.height - r)}a${n(r)} ${n(r)} 0 0 1 ${n(-r)} ${n(r)}H${n(x + r)}a${n(r)} ${n(r)} 0 0 1 ${n(-r)} ${n(-r)}V${n(y + r)}a${n(r)} ${n(r)} 0 0 1 ${n(r)} ${n(-r)}Z`;
+    }
+    if (t === trous) return;
+    trous = t;
+    el.style.clipPath = t ? `path(evenodd, "M0 0H${W}V${HT}H0Z${t}")` : '';
+  };
   const doux = (u: number) => u * u * (3 - 2 * u);
   const P = new Float32Array(SOMMETS * 3);
   /** Dessine une carte à l'avancement u (0 à 1) de son geste. */
@@ -228,6 +243,7 @@ export function cartes3d(hote: HTMLElement): Cartes3d {
     raf = 0;
     if (!ok) return;
     cadrer();
+    trouer();
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     const t = performance.now();
