@@ -3,6 +3,7 @@
 // que quand quelque chose y bouge : au repos, il est vide et ne coûte rien.
 import { h } from '../dom';
 import { FEUILLES } from '../rendus-data';
+import { teinter as teinterVolume } from '../kit/avatar3d';
 import { type Feuille, calme, charger, image } from '../rendus';
 
 const ENCRE = '#16131f';
@@ -22,6 +23,10 @@ export interface Etincelles {
   /** Traits de choc qui partent du point, comme dans une case de BD. */
   traits(x: number, y: number, n: number, r0: number, r1: number, couleur?: string, ms?: number): void;
   explosion(x: number, y: number, taille: number, ms?: number): void;
+  /** Une bille en écrase une autre (séquence de Blender, blender/ecrasement.py). Faux si ses images ne sont pas prêtes. */
+  ecraser(x: number, y: number, rayon: number, frappe: string, victime: string, ms: number): boolean;
+  /** Prépare les couleurs de l'écrasement un peu avant qu'il n'arrive ; vrai si tout est là. */
+  preparer(frappe: string, victime: string): boolean;
   /** Un ruban derrière une bille : `ou` donne sa place et son rayon à chaque image, null quand elle s'arrête. */
   trainee(couleur: string, ou: () => [number, number, number] | null): void;
   stop(): void;
@@ -51,13 +56,26 @@ function teinter(nom: Feuille, couleur: string): CanvasImageSource | null {
   return c;
 }
 
+/** Les billes de l'écrasement, à la couleur des joueurs : on ne garde que les dernières (ces planches sont grandes). */
+const billes = new Map<string, HTMLCanvasElement>();
+function billeTeinte(couche: 'a' | 'b', couleur: string): HTMLCanvasElement | null {
+  const cle = couche + couleur, im = image(`ecrase-${couche}`);
+  let c = billes.get(cle) ?? null;
+  if (!c && im) {
+    try { c = teinterVolume(im, couleur); } catch { return null; }
+    billes.set(cle, c);
+    if (billes.size > 4) { const [k, v] = [...billes][0]; billes.delete(k); v.width = v.height = 0; }
+  }
+  return c;
+}
+
 /** Un calque d'effets de `w` × `ht` (repère de son parent), qui déborde de `marge` tout autour. ecrase : aplatissement des ronds posés au sol. */
 export function etincelles(w: number, ht: number, marge: number, ecrase: () => number): Etincelles {
   const W = w + 2 * marge, H = ht + 2 * marge;
   const el = h('canvas', { class: 'etincelles', 'aria-hidden': 'true', style: { left: -marge, top: -marge, width: W, height: H } });
   const acteurs: Acteur[] = [];
   let x: CanvasRenderingContext2D | null = null, raf = 0, avant = 0, k = 0;
-  for (const n of ['poussiere', 'etoile', 'confetti', 'explosion'] as const) void charger(n);
+  for (const n of ['poussiere', 'etoile', 'confetti', 'explosion', 'ecrase-a', 'ecrase-b', 'ecrase-e'] as const) void charger(n);
 
   const tour = () => {
     raf = 0;
@@ -197,6 +215,20 @@ export function etincelles(w: number, ht: number, marge: number, ecrase: () => n
       else { c.globalAlpha = 1 - u; rond(c, px, py, taille * 0.34 * (1 - (1 - u) ** 3), '#ffcf1f'); }
       return true;
     }),
+    preparer: (frappe, victime) => !calme() && !!image('ecrase-e') && !!billeTeinte('a', frappe) && !!billeTeinte('b', victime),
+    ecraser: (px, py, rayon, frappe, victime, ms) => {
+      const e = image('ecrase-e'), a = billeTeinte('a', frappe), b = billeTeinte('b', victime);
+      if (!e || !a || !b || calme()) return false;
+      // Dans l'image, une bille fait 1/7,6 du cadre, et celle qui se pose a son centre à 58 % de la hauteur.
+      const cote = rayon * 7.6, cy = py - cote * 0.08;
+      jouer((c, t) => {
+        const u = t / ms;
+        if (u >= 1) return false;
+        for (const [src, nom] of [[e, 'ecrase-e'], [b, 'ecrase-b'], [a, 'ecrase-a']] as const) vignette(c, src, nom, u * 15.99, px, cy, cote);
+        return true;
+      });
+      return true;
+    },
     trainee: (couleur, ou) => {
       const pts: [number, number, number, number][] = [];
       const VIE = 170;

@@ -30,7 +30,7 @@ export const fondImage = (nom: string) => `url("${url(nom)}")`;
 
 /** Ce qu'il faut pour une partie, chargé d'avance (dès l'accueil) : le plateau ne change pas de tête une fois la partie lancée. */
 export function prechargerPartie() {
-  for (const n of ['plateau4-assis', 'bille-lumiere', 'motif-classique', 'poussiere', 'etoile', 'confetti', 'explosion', 'coupe', 'plateau6-assis']) void charger(n);
+  for (const n of ['plateau4-assis', 'bille-lumiere', 'motif-classique', 'poussiere', 'etoile', 'confetti', 'explosion', 'ecrase-a', 'ecrase-b', 'ecrase-e', 'coupe', 'plateau6-assis']) void charger(n);
   void chargerMot('boum');
   void chargerMot('victoire');
 }

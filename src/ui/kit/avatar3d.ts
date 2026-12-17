@@ -40,7 +40,7 @@ const charger = (nom: string) => {
 /** Le gris d'une pièce blanche éclairée de face : au-dessus, un reflet ; en dessous, une ombre. */
 const MAT = 208;
 /** Met une pièce neutre à la couleur voulue : ombres chaudes et soutenues (jamais grises), reflets blancs, trait d'encre intact. */
-function teinter(im: HTMLImageElement, couleur: string): Toile {
+export function teinter(im: HTMLImageElement, couleur: string): Toile {
   const c = toile(im.naturalWidth, im.naturalHeight), x = pinceau(c, true);
   x.drawImage(im, 0, 0);
   const d = x.getImageData(0, 0, c.width, c.height), p = d.data, [r, g, b] = rvb(couleur);

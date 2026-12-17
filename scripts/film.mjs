@@ -110,6 +110,22 @@ const jouer = async () => {
 };
 
 const SCENES = {
+  /** L'échange entier : je choisis, je donne, chacun donne, la carte reçue se dévoile. */
+  async don() {
+    await lancer();
+    await page.waitForFunction(() => document.querySelector('.g-hint b')?.textContent === 'Échange', null, { timeout: 20000 });
+    await page.evaluate(() => { const g = window.__toc.game(); g.__s = g.settled.bind(g); g.settled = () => {}; });
+    await page.waitForTimeout(1800);
+    await tourner(); await wait(400); await carte(1); await wait(900); await photo('choix');
+    await page.getByRole('button', { name: 'Donner' }).click();
+    await page.evaluate(() => { const g = window.__toc.game(); g.settled = g.__s; setTimeout(() => g.settled(), 900); });
+    await rafale(16, 200); if (FILM) await wait(1200);
+  },
+  async passe() {
+    await jusquaMonTour(); await pose(['9C0', '4H0', '8C0', 'QH0'], { '2.0': 20 }); await page.waitForTimeout(1200);
+    await tourner(); await wait(400); await carte(0).catch(() => {}); await wait(500); await photo('choix');
+    await page.locator('.g-play:not([hidden])').click({ timeout: 3000 }).catch(() => {}); await rafale(10, 180); if (FILM) await wait(900);
+  },
   async atelier() {
     await page.waitForTimeout(2500);
     await tourner(); await wait(900);

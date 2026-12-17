@@ -36,13 +36,14 @@ def ecrire(im, nom, q=84):
     f = os.path.join(DEST, nom + '.webp'); im.save(f, quality=q, method=6, alpha_quality=88); print(f'{nom:22} {os.path.getsize(f) / 1024:6.0f} Ko', im.size)
 
 
-def planche(prefixe, nom, cols, px, q=84):
+def planche(prefixe, nom, cols, px, q=84, trait=0):
     fs = sorted(glob.glob(f'{OUT}/{prefixe}-[0-9][0-9].png'))
     if not fs:
         return
     rangs = -(-len(fs) // cols); im = Image.new('RGBA', (cols * px, rangs * px))
     for i, f in enumerate(fs):
-        im.paste(reduire(Image.open(f), px), ((i % cols) * px, (i // cols) * px))
+        source = Image.open(f).convert('RGBA')
+        im.paste(reduire(cerner(source, trait) if trait else source, px), ((i % cols) * px, (i // cols) * px))
     ecrire(im, nom, q); feuilles[nom] = (cols, rangs, len(fs), px)
 
 
@@ -64,6 +65,11 @@ planche('poussiere', 'poussiere', 5, 112, 82)
 planche('etoile', 'etoile', 6, 80)
 planche('confetti', 'confetti', 6, 48)
 planche('coupe', 'coupe', 6, 260, 82)
+
+# Une bille en écrase une autre : les deux billes en gris (le jeu met leur couleur), et les effets.
+for couche in 'abe':
+    if glob.glob(f'{OUT}/ecrase-{couche}-*.png'):
+        planche(f'ecrase-{couche}', f'ecrase-{couche}', 4, 300, 82, trait=5 if couche != 'e' else 0)
 
 for nom, k in (('boum', .8), ('victoire', .8)):
     ls = []

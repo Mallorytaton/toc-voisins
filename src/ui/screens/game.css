@@ -236,6 +236,37 @@ html.in-game, html.in-game body { overflow: hidden; height: 100%; min-height: 0;
 /* Le médaillon : la couleur du joueur reste lisible derrière son avatar, quels que soient sa coiffure et son chapeau */
 .seat-av::before { content: ''; position: absolute; z-index: 1; inset: -2px; border: 2.5px solid var(--ink); border-radius: 50%; background: radial-gradient(circle, rgba(255, 255, 255, .34) 1.2px, rgba(255, 255, 255, 0) 1.6px) 0 0 / 6px 6px, var(--c); }
 .board--flat .seat-av::before { inset: 4px; }
+/* ---- L'échange : qui a donné, qui choisit encore ---- */
+/* Sur le coin de l'avatar : trois points qui dansent tant qu'il choisit, une coche quand sa carte est partie */
+.seat-av__don { position: absolute; z-index: 3; right: -9px; bottom: -7px; min-width: 25px; height: 25px; padding: 0 5px; border: 2.5px solid var(--ink); border-radius: 13px; background: #fff; display: none; align-items: center; justify-content: center; gap: 2.5px; color: var(--ink); }
+/* Au bord droit de l'écran, la pastille passe de l'autre côté : elle reste entière */
+.seat-av[data-side$='end'] .seat-av__don, .seat-av[data-side^='left-low'] .seat-av__don { right: auto; left: -9px; }
+.seat-av[data-don='non'] .seat-av__don, .seat-av[data-don='oui'] .seat-av__don { display: flex; }
+.seat-av__don--six { scale: .76; right: -13px; bottom: -11px; }
+.seat-av__don > i { width: 4px; height: 4px; border-radius: 50%; background: var(--ink); animation: tocPoints 1s ease-in-out infinite; }
+.seat-av__don > i:nth-child(2) { animation-delay: .15s; }
+.seat-av__don > i:nth-child(3) { animation-delay: .3s; }
+@keyframes tocCoche { 0% { scale: .2; } 55% { scale: 1.25; } 100% { scale: 1; } }
+@keyframes tocPoints { 0%, 60%, 100% { translate: 0 1px; } 30% { translate: 0 -3px; } }
+.seat-av[data-don='oui'] .seat-av__don { background: var(--turq); }
+.seat-av[data-don='oui'] .seat-av__don > span { animation: tocCoche .4s cubic-bezier(.3, 1.6, .5, 1) both; }
+.seat-av[data-don='oui'] .seat-av__name { background: var(--turq); }
+/* Ton partenaire, quand tu as choisi une carte pour lui : il trépigne dans un halo jaune */
+.seat-av--receveur::before { box-shadow: 0 0 0 5px var(--jaune), 0 0 0 7.5px var(--ink); animation: tocHalo .7s ease-in-out infinite; }
+.seat-av--receveur > .avatar { animation: tocImpatient .7s ease-in-out infinite; }
+@keyframes tocHalo { 50% { box-shadow: 0 0 0 9px var(--jaune), 0 0 0 11.5px var(--ink); } }
+/* La carte reçue de ton partenaire attend près de ta main */
+.g-recue { position: absolute; z-index: 5; left: 326px; top: 504px; width: 48px; height: 68px; rotate: 8deg; animation: tocLift 1.6s ease-in-out infinite; }
+.g-recue[hidden] { display: none; }
+.g-recue > .pback { position: absolute; left: 0; top: 0; transform: scale(.89); transform-origin: 0 0; }
+.g-recue > span { position: absolute; right: calc(100% + 5px); top: 22px; padding: 5px 8px 4px; border: 2.5px solid var(--ink); border-radius: 8px; background: var(--jaune); color: var(--ink); font: 900 10px/1 var(--text); white-space: nowrap; rotate: -11deg; }
+/* Elle vole vers toi, ou vient de partir dans ta main : sa place est vide */
+.g-recue--vol > .pback, .g-recue--vol > span, .g-recue--partie > * { opacity: 0; }
+.pli__cartes > .g-recue { left: auto; right: 4px; top: -34px; }
+/* Cartes en vol : un calque sur tout l'écran de jeu, qui laisse passer les doigts */
+.cartes3d { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 40; pointer-events: none; }
+.hand .pcard--route { opacity: 0; transition: none; }
+@media (prefers-reduced-motion: reduce) { .seat-av__don > i, .seat-av--receveur::before, .g-recue { animation: none; } }
 /* Les persos respirent ; celui dont c'est le tour sautille d'impatience */
 .seat-av > .avatar { transform-origin: 50% 90%; animation: tocRespire 2.8s ease-in-out infinite; }
 .seat-av--turn > .avatar { animation: tocImpatient 1.1s ease-in-out infinite; }
@@ -684,7 +715,7 @@ html.in-game, html.in-game body { overflow: hidden; height: 100%; min-height: 0;
 .g-skip { position: absolute; z-index: 45; right: 12px; top: 686px; height: 44px; padding: 3px 18px 0; border: 3px solid var(--ink); border-radius: 22px; background: #fff; color: var(--ink); font: 400 22px/1 var(--fx); letter-spacing: .04em; box-shadow: 0 4px 0 var(--ink); cursor: pointer; }
 .g-skip:disabled { opacity: .5; }
 @keyframes tocFade { from { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .victory, .victory *, .seat-av__spin, .seat-av__pulse, .seat-av > .avatar, .hand .pcard--deal, .g-score b.g-score__plus { animation: none !important; } .hand .pcard--deal::after { display: none; } }
+@media (prefers-reduced-motion: reduce) { .hand .pcard[aria-pressed='true'], .victory, .victory *, .seat-av__spin, .seat-av__pulse, .seat-av > .avatar, .hand .pcard--deal, .g-score b.g-score__plus { animation: none !important; } .hand .pcard--deal::after { display: none; } }
 
 /* ---- La page BOUM : une planche de BD plein écran à chaque bille renvoyée (maquette « Boum », cotes de 390 de large) ---- */
 .g-boum { position: absolute; z-index: 44; left: 0; top: 56px; width: 393px; height: 694px; background: var(--nuit); cursor: pointer; animation: tocFade .14s ease-out both; }
@@ -695,12 +726,12 @@ html.in-game, html.in-game body { overflow: hidden; height: 100%; min-height: 0;
 .g-boum--out { transform-origin: -20px 50%; animation: tocPage .3s cubic-bezier(.6, 0, .9, .5) both; pointer-events: none; }
 @keyframes tocPage { 0% { transform: perspective(900px) rotateY(0deg); opacity: 1; } 80% { opacity: 1; } 100% { transform: perspective(900px) rotateY(-96deg); opacity: 0; } }
 /* Le tout premier instant : une image blanche rayée d'encre */
-.g-boum__choc { z-index: 9; inset: -60px -600px -600px; pointer-events: none; background: repeating-conic-gradient(from 1deg at calc(50% + 24px) 250px, #fff 0deg 4deg, var(--ink) 4deg 6deg, #fff 6deg 11deg, var(--jaune) 11deg 13deg); animation: tocEclair .2s steps(3, jump-none) both; }
+.g-boum__choc { z-index: 9; inset: -60px -600px -600px; pointer-events: none; background: repeating-conic-gradient(from 1deg at calc(50% + 24px) 250px, #fff 0deg 4deg, var(--ink) 4deg 6deg, #fff 6deg 11deg, var(--jaune) 11deg 13deg); opacity: 0; animation: tocEclair .16s .62s steps(2, jump-none) forwards; }
 .g-boum > .film { z-index: 1; }
 .g-boum__by, .g-boum__hit { z-index: 2; }
 .g-boum > .mot3d--boum { z-index: 3; left: -4px; top: -34px; width: 402px; filter: drop-shadow(5px 8px 0 var(--ink)); animation: tocMotVit 2.6s 1s ease-in-out infinite; transform-origin: 40% 60%; }
 /* Chaque lettre tombe de très haut et claque ; les suivantes la bousculent */
-.mot3d--boum > i { animation: tocLettre .46s calc(.06s + var(--i) * .075s) cubic-bezier(.3, .9, .4, 1) both; }
+.mot3d--boum > i { animation: tocLettre .46s calc(.66s + var(--i) * .07s) cubic-bezier(.3, .9, .4, 1) both; }
 @keyframes tocLettre { 0% { transform: translate(40px, -150px) scale(3.1) rotate(24deg); opacity: 0; } 30% { opacity: 1; } 48% { transform: scale(.82, .7) rotate(-4deg); } 66% { transform: translateY(-12px) scale(1.12) rotate(3deg); } 84% { transform: translateY(2px) scale(.97); } 100% { transform: none; opacity: 1; } }
 @keyframes tocMotVit { 0%, 100% { rotate: 0deg; scale: 1; } 50% { rotate: -1.2deg; scale: 1.025; } }
 .g-boum__dots { left: -140px; top: 314px; width: 420px; height: 420px; border-radius: 50%; background: radial-gradient(circle, rgba(255, 255, 255, .13) 2px, rgba(255, 255, 255, 0) 2.6px) 0 0 / 11px 11px; }
@@ -709,45 +740,55 @@ html.in-game, html.in-game body { overflow: hidden; height: 100%; min-height: 0;
 .g-boum__case > i { position: absolute; }
 .g-boum__case > i:first-child { inset: -80px; background: repeating-conic-gradient(from 0deg at 60% 52%, rgba(255, 255, 255, .2) 0deg 4deg, rgba(255, 255, 255, 0) 4deg 11deg); }
 .g-boum__case > i:last-child { left: -60px; top: -70px; width: 220px; height: 220px; border-radius: 50%; background: radial-gradient(circle, rgba(22, 19, 31, .3) 2px, rgba(22, 19, 31, 0) 2.6px) 0 0 / 10px 10px; }
-.g-boum__burst { left: 92px; top: 36px; width: 292px; height: 292px; rotate: 4deg; animation: tocBoumBurst .42s .08s cubic-bezier(.3, 1.5, .5, 1) both, tocBurstVit 1.4s .6s ease-in-out infinite; }
+.g-boum__burst { left: 92px; top: 36px; width: 292px; height: 292px; rotate: 4deg; animation: tocBoumBurst .42s .62s cubic-bezier(.3, 1.5, .5, 1) both, tocBurstVit 1.4s .9s ease-in-out infinite; }
 .g-boum__burst > i { position: absolute; }
 @keyframes tocBurstVit { 0%, 100% { scale: 1; rotate: 4deg; } 50% { scale: 1.05; rotate: 8deg; } }
 .g-boum__line { height: 7px; border-radius: 4px; background: var(--ink); rotate: -14deg; transform-origin: 100% 50%; animation: tocTrait .5s .42s ease-out both, tocTraitVit .5s 1s linear infinite alternate; }
 @keyframes tocTrait { 0% { scale: 0 1; translate: 60px 0; } 60% { scale: 1.5 1; } 100% { scale: 1; translate: 0 0; } }
 @keyframes tocTraitVit { to { scale: .6 1; translate: 6px 0; } }
-/* Celui qui frappe : il fonce, s'écrase sur le choc, recule et jubile */
-.g-boum__by { left: 44px; top: 164px; rotate: -6deg; animation: tocFonce .62s .16s both; }
-.g-boum__by > span { display: block; transform-origin: 50% 92%; animation: tocJubile .62s .85s ease-in-out infinite; }
-@keyframes tocFonce { 0% { translate: -240px 40px; rotate: -24deg; animation-timing-function: cubic-bezier(.5, 0, .9, .6); } 46% { translate: 46px -14px; rotate: 10deg; scale: 1.12 .94; } 58% { translate: 52px -14px; rotate: 12deg; scale: .86 1.12; animation-timing-function: cubic-bezier(.2, .8, .3, 1); } 100% { translate: 0 0; rotate: -6deg; scale: 1; } }
+/* Celui qui frappe : il tombe du ciel sur l'autre, l'aplatit, rebondit et jubile */
+.pawn--cachee { opacity: 0 !important; }
+.g-boum__by { left: 44px; top: 164px; rotate: -6deg; transform-origin: 50% 92%; animation: tocTombe .95s .12s both; }
+.g-boum__by > span { display: block; transform-origin: 50% 92%; animation: tocJubile .62s 1.1s ease-in-out infinite; }
+@keyframes tocTombe {
+  0% { translate: 96px -420px; rotate: 8deg; scale: .9 1.14; animation-timing-function: cubic-bezier(.6, 0, 1, .7); }
+  32% { translate: 96px -34px; rotate: 4deg; scale: 1.2 .74; animation-timing-function: step-end; } 40% { translate: 96px -30px; scale: 1.16 .78; animation-timing-function: cubic-bezier(.2, .7, .4, 1); }
+  66% { translate: 30px -96px; rotate: -18deg; scale: .94 1.08; animation-timing-function: cubic-bezier(.6, 0, .9, .6); } 86% { translate: 0 0; rotate: -6deg; scale: 1.1 .86; } 100% { translate: 0 0; rotate: -6deg; scale: 1; }
+}
 @keyframes tocJubile { 0%, 100% { translate: 0 0; scale: 1.06 .93; } 50% { translate: 0 -11px; scale: .96 1.05; } }
-/* Celui qui part : éjecté du nuage en tournoyant, il reste suspendu dans la case */
-.g-boum__hit { left: 262px; top: 104px; rotate: 26deg; animation: tocEjecte .78s .34s cubic-bezier(.15, .75, .3, 1) both; }
-.g-boum__hit > span { display: block; animation: tocFlotte 1.5s 1.1s ease-in-out infinite; }
-@keyframes tocEjecte { 0% { translate: -110px 96px; scale: .2; rotate: -560deg; opacity: 0; } 12% { opacity: 1; } 62% { translate: 16px -20px; scale: 1.22; } 100% { translate: 0 0; scale: 1; rotate: 26deg; opacity: 1; } }
+/* Celui qui subit : il tremble, devient une crêpe, puis gicle du nuage et reste suspendu dans la case */
+.g-boum__hit { left: 262px; top: 104px; rotate: 26deg; animation: tocEjecte 1.15s both; }
+.g-boum__hit > span > span { display: block; transform-origin: 50% 96%; animation: tocCrepe 1.15s both; }
+.g-boum__hit > span { display: block; animation: tocFlotte 1.5s 1.2s ease-in-out infinite; }
+@keyframes tocEjecte {
+  0% { translate: -118px 122px; rotate: 0deg; } 8% { translate: -114px 122px; rotate: 2deg; } 16% { translate: -122px 122px; rotate: -2deg; } 24% { translate: -115px 122px; rotate: 2deg; } 36% { translate: -118px 122px; rotate: 0deg; }
+  50% { translate: -118px 122px; rotate: 0deg; animation-timing-function: cubic-bezier(.15, .75, .3, 1); } 80% { translate: 14px -22px; rotate: 400deg; } 100% { translate: 0 0; rotate: 386deg; }
+}
+@keyframes tocCrepe { 0%, 34% { scale: 1; } 37% { scale: 1.5 .26; } 49% { scale: 1.62 .2; } 56% { scale: .8 1.28; } 70% { scale: 1.12 .92; } 84%, 100% { scale: 1; } }
 @keyframes tocFlotte { 0%, 100% { translate: 0 0; rotate: 0deg; } 50% { translate: 4px -9px; rotate: 11deg; } }
 .g-boum__word { left: 20px; top: 5px; font: 400 112px/.9 var(--fx); letter-spacing: .02em; color: #fff; white-space: nowrap; rotate: -7deg; pointer-events: none;
   text-shadow: -4px -4px 0 var(--ink), 4px -4px 0 var(--ink), -4px 4px 0 var(--ink), 4px 4px 0 var(--ink), 0 -4px 0 var(--ink), 0 4px 0 var(--ink), -4px 0 0 var(--ink), 4px 0 0 var(--ink), 8px 10px 0 var(--ink);
   animation: tocSlam .34s .05s cubic-bezier(.3, 1.4, .5, 1) both; }
-.g-boum__cap { left: 150px; top: 316px; width: 218px; padding: 8px 11px 7px; border: 3px solid var(--ink); border-radius: 6px; background: var(--jaune); color: var(--ink); box-shadow: 4px 5px 0 var(--ink); font: 700 12.5px/1.25 var(--text); rotate: 2deg; animation: tocBoumUp .3s .42s ease-out both; }
+.g-boum__cap { left: 150px; top: 316px; width: 218px; padding: 8px 11px 7px; border: 3px solid var(--ink); border-radius: 6px; background: var(--jaune); color: var(--ink); box-shadow: 4px 5px 0 var(--ink); font: 700 12.5px/1.25 var(--text); rotate: 2deg; animation: tocBoumUp .3s .8s ease-out both; }
 /* Le bandeau du moment, et son récitatif */
-.g-boum__band { left: -24px; top: 386px; width: 440px; height: 62px; background: var(--ink); rotate: -3deg; display: flex; align-items: center; justify-content: center; box-shadow: 0 5px 0 var(--rouge); animation: tocBoumBand .3s .6s cubic-bezier(.2, 1.1, .4, 1) both; }
+.g-boum__band { left: -24px; top: 386px; width: 440px; height: 62px; background: var(--ink); rotate: -3deg; display: flex; align-items: center; justify-content: center; box-shadow: 0 5px 0 var(--rouge); animation: tocBoumBand .3s .9s cubic-bezier(.2, 1.1, .4, 1) both; }
 .g-boum__band > span { padding-top: 5px; font: 400 50px/1 var(--fx); letter-spacing: .06em; color: #fff; text-shadow: 3px 4px 0 var(--rouge); white-space: nowrap; text-transform: uppercase; }
 .g-boum__band > .g-boum__band--long { font-size: 42px; letter-spacing: .04em; }
-.g-boum__sub { left: 0; right: 0; top: 454px; margin: 0 auto; width: max-content; max-width: 350px; padding: 6px 11px 5px; border: 3px solid var(--ink); border-radius: 6px; background: #fff; color: var(--ink); box-shadow: 3px 4px 0 var(--ink); font: 700 12px/1.2 var(--text); text-align: center; rotate: 1deg; animation: tocBoumUp .3s .78s ease-out both; }
+.g-boum__sub { left: 0; right: 0; top: 454px; margin: 0 auto; width: max-content; max-width: 350px; padding: 6px 11px 5px; border: 3px solid var(--ink); border-radius: 6px; background: #fff; color: var(--ink); box-shadow: 3px 4px 0 var(--ink); font: 700 12px/1.2 var(--text); text-align: center; rotate: 1deg; animation: tocBoumUp .3s 1.05s ease-out both; }
 /* Les deux petites cases : ceux qui jubilent, la bille de retour dans sa réserve */
 .g-boum__mini { top: 500px; width: 172px; height: 132px; border: 3px solid var(--ink); border-radius: 16px; box-shadow: 4px 5px 0 var(--ink); }
 .g-boum__mini > * { position: absolute; }
-.g-boum__mini--a { left: 14px; background: var(--jaune); rotate: 2deg; animation: tocSlam .3s .95s cubic-bezier(.3, 1.4, .5, 1) both; }
+.g-boum__mini--a { left: 14px; background: var(--jaune); rotate: 2deg; animation: tocSlam .3s 1.12s cubic-bezier(.3, 1.4, .5, 1) both; }
 .g-boum__mini--a > i { inset: 0; border-radius: 13px; overflow: hidden; }
 .g-boum__mini--a > i::before { content: ''; position: absolute; right: -50px; bottom: -60px; width: 160px; height: 160px; border-radius: 50%; background: radial-gradient(circle, rgba(22, 19, 31, .24) 2px, rgba(22, 19, 31, 0) 2.6px) 0 0 / 10px 10px; }
 .g-boum__mini--a > .avatar { left: 5px; top: 27px; rotate: -7deg; transform-origin: 50% 92%; animation: tocJubile .5s 1.3s ease-in-out infinite; }
 .g-boum__say { left: 83px; top: 7px; padding: 6px 10px 3px; border: 3px solid var(--ink); border-radius: 14px; background: #fff; color: var(--ink); box-shadow: 3px 4px 0 var(--ink); font: 400 22px/1 var(--fx); letter-spacing: .04em; white-space: nowrap; rotate: 3deg; }
 .g-boum__say::after { content: ''; position: absolute; left: 10px; bottom: -8px; width: 10px; height: 10px; background: #fff; border-right: 3px solid var(--ink); border-bottom: 3px solid var(--ink); rotate: 45deg; }
-.g-boum__mini--b { left: 204px; background: #f6b25f; rotate: -1.5deg; animation: tocSlam .3s 1.08s cubic-bezier(.3, 1.4, .5, 1) both; }
+.g-boum__mini--b { left: 204px; background: #f6b25f; rotate: -1.5deg; animation: tocSlam .3s 1.24s cubic-bezier(.3, 1.4, .5, 1) both; }
 .g-boum__pad { left: 19px; top: 73px; width: 128px; height: 44px; padding: 0 10px; border: 3px solid var(--ink); border-radius: 22px; display: flex; align-items: center; justify-content: space-around; }
 .g-boum__pad > i { width: 17px; height: 13px; border: 2px solid var(--ink); border-radius: 50%; }
 /* Il retombe : une grande chute, deux rebonds */
-.g-boum__mini--b > .avatar { z-index: 2; left: 89px; top: 17px; rotate: 15.5deg; transform-origin: 50% 92%; animation: tocChute .95s 1.16s both; }
+.g-boum__mini--b > .avatar { z-index: 2; left: 89px; top: 17px; rotate: 15.5deg; transform-origin: 50% 92%; animation: tocChute .95s 1.32s both; }
 .g-boum__mini--b > .film { z-index: 1; }
 @keyframes tocChute {
   0% { translate: 16px -300px; rotate: -300deg; opacity: 0; animation-timing-function: cubic-bezier(.5, 0, .9, .6); } 6% { opacity: 1; }
@@ -756,7 +797,7 @@ html.in-game, html.in-game body { overflow: hidden; height: 100%; min-height: 0;
 }
 .g-boum__pof { left: 9px; top: 7px; font: 400 27px/1 var(--fx); letter-spacing: .04em; color: #fff; text-shadow: var(--stroke-2), 3px 4px 0 var(--ink); rotate: -8.5deg; animation: tocSlam .3s 1.5s cubic-bezier(.3, 1.4, .5, 1) both; }
 /* Trois réactions, d'un toucher */
-.g-boum__react { left: 16px; right: 12px; top: 646px; height: 44px; display: flex; align-items: center; gap: 8px; animation: tocFade .25s 1.2s both; }
+.g-boum__react { left: 16px; right: 12px; top: 646px; height: 44px; display: flex; align-items: center; gap: 8px; animation: tocFade .25s 1.35s both; }
 .g-boum__react > span { margin-right: 6px; font: 900 10px/1 var(--text); letter-spacing: .1em; text-transform: uppercase; color: #fff; }
 .g-boum__react > button { height: 44px; padding: 0 13px; border: 3px solid var(--ink); border-radius: 22px; background: #fff; color: var(--ink); box-shadow: 0 4px 0 var(--ink); font: 800 13px/1 var(--text); white-space: nowrap; cursor: pointer; }
 .g-boum__react > button:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }

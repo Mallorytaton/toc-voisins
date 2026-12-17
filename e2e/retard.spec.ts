@@ -66,8 +66,19 @@ const aJour = (f: FauxFirebase, code: string, page: Page, ms: number) => expect.
 
 test('deux amis et deux robots : chacun suit la partie, avatar composé compris', async ({ browser, baseURL }) => {
   const { f, code, hote, ami } = await table(browser, baseURL!);
+  // Qui a donné, qui choisit encore : les deux écrans disent la même chose, et la carte du partenaire attend face cachée.
+  const don = (p: Page, nom: string) => p.locator('.seat-av', { hasText: nom }).getAttribute('data-don');
+  await expect.poll(() => don(ami.page, 'Fredo'), { timeout: 20_000 }).toBe('non');
   await donner(hote.page);
+  await expect.poll(() => don(ami.page, 'Fredo'), { timeout: 10_000 }).toBe('oui');
+  await expect(ami.page.locator('.g-recue')).toContainText('De Fredo');
+  expect(await don(hote.page, 'Zoe')).toBe('non');
+  await expect(hote.page.locator('.g-hint')).toContainText('On attend Zoe');
+  const avant = (await etat(ami.page))!.main;
   await donner(ami.page);
+  // Une carte donnée, une carte reçue.
+  await expect.poll(async () => (await etat(ami.page))!.phase, { timeout: 15_000 }).toBe('play');
+  await expect(ami.page.locator('.hand .pcard:not(.pcard--route)')).toHaveCount(avant, { timeout: 10_000 });
   await jouer(hote.page);
   await jouer(ami.page);
   await aJour(f, code, hote.page, 15_000);

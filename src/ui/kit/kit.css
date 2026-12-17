@@ -226,8 +226,11 @@
 }
 .pcard[aria-pressed='true'] { box-shadow: 0 0 0 4px var(--jaune), 0 0 0 7px var(--ink), 0 9px 0 var(--ink); }
 /* Dans la main : la carte choisie flotte, les cartes injouables pâlissent. */
-.hand .pcard[aria-pressed='true'] { animation: tocLift 1.6s ease-in-out infinite; }
 .pcard--dead { filter: saturate(.2) brightness(.92); }
+/* La carte choisie se balance doucement, en volume */
+.hand { perspective: 700px; }
+.hand .pcard[aria-pressed='true'] { animation: tocBalance 2.4s ease-in-out infinite; }
+@keyframes tocBalance { 0%, 100% { translate: 0 0; rotate: y -16deg; } 50% { translate: 0 -7px; rotate: y 16deg; } }
 @keyframes tocLift { 0%, 100% { translate: 0 0; } 50% { translate: 0 -5px; } }
 .pcard__corner { position: absolute; top: 6px; left: 8px; display: flex; flex-direction: column; align-items: center; gap: 1px; line-height: 1; }
 .pcard__corner--end { left: auto; right: 8px; }

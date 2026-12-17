@@ -13,6 +13,9 @@ export const FEUILLES = {
   'etoile': [6, 2, 12, 80],
   'confetti': [6, 2, 12, 48],
   'coupe': [6, 4, 24, 260],
+  'ecrase-a': [4, 4, 16, 300],
+  'ecrase-b': [4, 4, 16, 300],
+  'ecrase-e': [4, 4, 16, 300],
 } as const;
 /** Les mots en volume : proportion du cadre, puis la place de chaque lettre dedans (x, y, largeur, hauteur). */
 export const MOTS: Record<string, { ratio: number; lettres: number[][] }> = {

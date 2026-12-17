@@ -20,6 +20,7 @@ import { COL, EMOTES, SEAT_COLORS, TEAM_BG, TEAM_INK, TEAM_NAMES, cardLook } fro
 import { ICONS, avatar, bille, billeSkin, button, cardBack, icon, pauseButton, playingCard, segmented, suitIcon } from '../kit/kit';
 import { type Humeur, regarder, setHumeur } from '../kit/perso';
 import { boomFx } from '../board/boom';
+import { type Pose as PoseCarte, cartes3d } from '../board/cartes3d';
 import { etincelles } from '../board/etincelles';
 import { openRulesSheet } from './rules';
 import { music, musicTension, sfx, soundSettings } from '../sound';
@@ -606,7 +607,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
   // ---------- Persos ----------
   // Chaque joueur est une bille à visage, posée autour du plateau là où elle ne cache aucun trou.
   // Son humeur suit la partie : elle réfléchit à son tour, panique quand on la vise, enrage quand on la renvoie.
-  type SeatEl = { root: HTMLElement; pulse: HTMLElement; spin: HTMLElement; cards: HTMLElement; chip: HTMLElement; face: HTMLElement; char: typeof src.players[number]['char']; color: typeof src.players[number]['color']; flip: boolean };
+  type SeatEl = { root: HTMLElement; don: HTMLElement; pulse: HTMLElement; spin: HTMLElement; cards: HTMLElement; chip: HTMLElement; face: HTMLElement; char: typeof src.players[number]['char']; color: typeof src.players[number]['color']; flip: boolean };
   const avEls: SeatEl[] = [];
   for (let s = 0; s < N; s++) {
     const size = Z.av, isMe = s === me && !watching;
@@ -619,10 +620,11 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     const chip = h('i', { class: 'seat-av__chip', hidden: true });
     const name = h('span', { class: 'seat-av__name' }, pl.name, cards);
     const face = avatar(pl.char, pl.color, size);
+    const don = h('span', { class: 'seat-av__don' + (N === 6 ? ' seat-av__don--six' : ''), role: 'img' });
     // Ton perso n'est pas dessiné sur ton téléphone, comme sur la maquette : la consigne te parle (« À toi, Frédo ! »).
     const rootAv = h('div', { class: 'seat-av', hidden: isMe, style: { width: size, height: size, '--c': tint(s).c, '--d': tint(s).d } },
-      pulse, spin, face, h('div', { class: 'seat-av__tags' }, name, chip));
-    avEls[s] = { root: rootAv, pulse, spin, cards, chip, face, char: pl.char, color: pl.color, flip: false };
+      pulse, spin, face, don, h('div', { class: 'seat-av__tags' }, name, chip));
+    avEls[s] = { root: rootAv, don, pulse, spin, cards, chip, face, char: pl.char, color: pl.color, flip: false };
     avLayer.append(rootAv);
   }
   /** Le haut et le bas des trous à l'écran (repère du plateau) : les noms et les bulles restent au-dessus ou en dessous. */
@@ -1005,8 +1007,11 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
   const hand = h('div', { class: 'hand' });
   /** Étoile jaune derrière la carte choisie */
   const handHalo = h('div', { class: 'hand__halo', 'aria-hidden': 'true', hidden: true });
-  stage.append(actions, hand);
-  lowEls.push(actions, hand, drawer);
+  // L'échange : la carte de ton partenaire t'attend ici, face cachée.
+  const recueMot = h('span');
+  const recue = h('div', { class: 'g-recue', hidden: true, role: 'img', 'aria-label': 'La carte de ton partenaire, face cachée' }, cardBack(), recueMot);
+  stage.append(actions, recue, hand);
+  lowEls.push(actions, recue, hand, drawer);
   root.classList.toggle('with-drawer', drawerOn);
   layoutHook = () => {
     if (!drawerOn) return;
@@ -1203,7 +1208,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
       pliPlateau.append(frame);
       pliRecit.append(...(src.initiation ? [coach] : []), hintEl);
       pliActions.append(tipBtn, changeCard, playBtn);
-      pliCartes.append(hand, svPanel);
+      pliCartes.append(hand, recue, svPanel);
       hand.style.translate = '';
       pliMain.append(choicePop);
       stageTop.append(fxScreen, toastBox);
@@ -2008,6 +2013,8 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     if (f && f.until > Date.now()) return f.mood;
     if (view.phase === 'over') return teamOf(N, s) === view.winner ? 'joie' : 'ko';
     if (threatened.has(s)) return 'panique';
+    // À l'échange, celui qui n'a pas encore donné réfléchit ; celui à qui tu t'apprêtes à donner trépigne.
+    if (view.phase === 'exchange') return giving() && sel !== null && s === partner(N, me) ? 'joie' : view.exchange[s] ? 'content' : 'concentre';
     return view.phase === 'play' && view.turn === s ? 'concentre' : 'content';
   };
   const renderMoods = () => {
@@ -2026,6 +2033,14 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
       e.chip.hidden = !label;
       e.chip.classList.toggle('seat-av__chip--first', label === 'Commence');
 
+      // L'échange : chacun voit qui a donné sa carte, et qui la choisit encore. (L'état vient de la partie, pas du vol.)
+      const don = view.phase !== 'exchange' ? '' : view.exchange[s] ? 'oui' : 'non';
+      if (e.root.dataset.don !== don) {
+        e.root.dataset.don = don;
+        e.don.replaceChildren(...(don === 'oui' ? [icon(ICONS.check, 13, 4.5)] : don === 'non' ? [h('i'), h('i'), h('i')] : []));
+        e.don.setAttribute('aria-label', don === 'oui' ? 'A donné sa carte' : don === 'non' ? 'Choisit sa carte' : '');
+      }
+      e.root.classList.toggle('seat-av--receveur', giving() && sel !== null && s === partner(N, me));
       e.root.classList.toggle('seat-av--next', !!label);
       e.root.style.transform = `scale(${active ? 1.14 : 1})`;
       e.pulse.hidden = !active;
@@ -2043,7 +2058,8 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
         f.cards.textContent = `${n} carte${n > 1 ? 's' : ''}`;
         f.dots.setAttribute('aria-label', `${home} bille${home > 1 ? 's' : ''} rentrée${home > 1 ? 's' : ''}`);
         [...f.dots.children].forEach((d, k) => d.classList.toggle('on', k < home));
-        const tag = label || (s === partner(N, me) ? 'Avec toi' : '');
+        const tag = don === 'oui' ? 'A donné ✓' : don === 'non' ? 'Choisit…' : label || (s === partner(N, me) ? 'Avec toi' : '');
+        f.root.dataset.don = don;
         f.chip.textContent = tag;
         f.chip.hidden = !tag;
         f.chip.classList.toggle('doux', !label);
@@ -2076,6 +2092,23 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     deck.classList.remove('board__deck--donne');
     void deck.offsetWidth;
     deck.classList.add('board__deck--donne');
+    if (volOk()) {
+      const paquet = posePile(true);
+      for (let k = 1; k <= N; k++) {
+        const s = (me + k) % N, n = st.hands[s]?.length ?? 0, aMoi = s === me && !watching;
+        for (let i = 0; i < n; i++) {
+          const delai = dealDelay(i, k - 1, n), c = st.hands[s][i];
+          if (aMoi) {
+            // Tes cartes se retournent en arrivant dans ta main.
+            enRoute.add(c);
+            void vol3d.voler({ geste: 'abattre', ms: 520, delai, carte: c, main: true, de: paquet, a: poseMain(i, n) }).then(() => arrivee(c));
+          } else void vol3d.voler({ geste: 'distribuer', delai, de: paquet, a: poseChez(s), fondu: 90,
+            pose: () => { if (!disposed) avEls[s].face.animate?.([{ transform: 'none' }, { transform: 'translateY(3px) scale(1.12,.88)', offset: 0.35 }, { transform: 'translateY(-3px) scale(.95,1.07)', offset: 0.65 }, { transform: 'none' }], { duration: 260 }); } });
+        }
+      }
+      for (const c of enRoute) hand.querySelector(`[data-carte="${c}"]`)?.classList.add('pcard--route');
+      return;
+    }
     const [x0, y0] = proj.at(146, 180, 8);
     for (let k = 1; k <= N; k++) {
       const s = (me + k) % N, n = st.hands[s]?.length ?? 0;
@@ -2158,7 +2191,9 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
       el.classList.toggle('pcard--dead', active && dead && !on);
       const ls = sel === null ? currentLesson() : null;
       if (ls && ls.ranks().includes(rankOf(card))) el.classList.add('pcard--coach');
-      if (dealing) {
+      el.dataset.carte = card;
+      el.classList.toggle('pcard--route', enRoute.has(card));
+      if (dealing && !volOk()) {
         el.classList.add('pcard--deal');
         // Chaque carte part du paquet, au centre du plateau, à son tour dans la donne, et se retourne en arrivant.
         const [dx, dy] = fold ? [-30, -380] : [BOARD_X + 148 - (parseFloat(el.style.left) + CARD_W / 2), BOARD_Y + 178 - (538 + parseFloat(el.style.top) + 71)];
@@ -2199,7 +2234,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
   /** Billes à choisir : les cibles du Valet une fois sa bille choisie, sinon les billes jouables. */
   const padList = (pl: Plan) => (pick && pl.targets.length ? pl.targets : pl.cands);
   const padHint = () => giving() ? `Choisis en bas la carte à passer à ${nameOf(partner(N, me))}.`
-    : view.phase === 'exchange' ? 'On attend les autres…'
+    : view.phase === 'exchange' ? `On attend ${view.exchange.flatMap((c, s) => (c || s === me ? [] : [nameOf(s)])).join(' et ') || 'les autres'}…`
       : view.phase !== 'play' ? 'Distribution des cartes…'
         : !myTurn() ? `Tour ${deNom(nameOf(view.turn))}…`
           : sel === null ? 'À toi de jouer : choisis une carte en bas.' : 'Pas de bille à choisir avec cette carte : touche le bouton en bas.';
@@ -2295,6 +2330,10 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     renderTop();
     renderAvatars();
     renderHand();
+    // La carte de ton partenaire est arrivée : elle attend, face cachée, que tout le monde ait donné.
+    const aRecu = !watching && view.phase === 'exchange' && !!view.exchange[partner(N, me)];
+    recue.hidden = !aRecu || layout === 'manette';
+    if (aRecu) { recue.classList.remove('g-recue--partie'); recueMot.textContent = `De ${nameOf(partner(N, me))}`; }
     const pl = plan();
     // Les persos dont une bille est visée par le coup préparé paniquent.
     const aim = watching ? aimedMove() : pl.chosen;
@@ -2342,8 +2381,11 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
         sub = ls.text();
       } else if (view.exchange[me]) {
         t = 'Carte donnée';
-        sub = src.slow ? 'On attend les autres : ils donneront leur carte en revenant.'
-          : `On attend les autres. Ensuite, ${view.turn === me ? 'c’est toi qui commences' : nameOf(view.turn) + ' commence'}.`;
+        // Ton perso n'est pas à l'écran : la consigne nomme ceux qui n'ont pas encore donné.
+        const lents = view.exchange.flatMap((c, s) => (c || s === me ? [] : [nameOf(s)]));
+        const qui = lents.length > 2 ? `${lents.slice(0, -1).join(', ')} et ${lents[lents.length - 1]}` : lents.join(' et ');
+        sub = src.slow ? `On attend ${qui} : la donne reprendra à leur retour.`
+          : `On attend ${qui || 'les autres'}. Ensuite, ${view.turn === me ? 'c’est toi qui commences' : nameOf(view.turn) + ' commence'}.`;
       }
       // Pendant le choix de la carte, on sait déjà qui ouvrira la donne.
       else if (sel === null) { t = 'Échange'; sub = `Choisis une carte pour ${nameOf(partner(N, me))}. Ensuite, ${view.turn === me ? 'c’est toi qui commences' : nameOf(view.turn) + ' commence'}.`; }
@@ -2539,6 +2581,9 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
       ? h('div', { class: 'g-boum__react' }, h('span', null, 'Réagis'),
         ...['Bien joué !', 'Oh là là !', 'Aïe…'].map((t) => tickUnder(h('button', { type: 'button', onclick: (e: Event) => { e.stopPropagation(); sendEmote(t); done(); } }, t))))
       : null;
+    // Elle voit venir le coup, puis le prend.
+    const victime = face(v, 112, calm() ? 'ko' : 'panique');
+    if (!calm()) setTimeout(() => setHumeur(victime, avEls[v].char, avEls[v].color, 'ko'), 430);
     const page = h('div', { class: 'g-boum' + (calm() ? ' g-boum--calm' : ''), onclick: () => done() },
       h('i', { class: 'g-boum__dots' }),
       h('div', { class: 'g-boum__case' }, h('i'), h('i')),
@@ -2547,8 +2592,8 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
         layer('auto', 'var(--ink)', big, { left: '8px', top: '10px', width: '100%', height: '100%' }),
         layer('-5px', 'var(--ink)', big), layer('0', 'var(--jaune)', big), layer('62px', 'var(--ink)', small), layer('66px', '#fff', small)),
       ...[[6, 226, 46], [0, 254, 58], [12, 284, 40]].map(([left, top, width]) => h('i', { class: 'g-boum__line', style: { left, top, width } })),
-      calm() ? null : film('explosion', 350, { ms: 1150, style: { left: 63, top: 8 } }),
-      h('span', { class: 'g-boum__hit' }, h('span', null, face(v, 112, 'ko'))),
+      calm() ? null : null,
+      h('span', { class: 'g-boum__hit' }, h('span', null, h('span', null, victime))),
       h('span', { class: 'g-boum__by' }, h('span', null, face(by, 152, oops ? 'panique' : 'malin'))),
       // Le mot en volume, lettre par lettre (Blender) ; en lettrage ordinaire si ses images ne sont pas là.
       motPret('boum') ? mot3d('boum', 'BOUM !') : h('div', { class: 'g-boum__word', role: 'img', 'aria-label': 'BOUM !' }, 'BOUM !'),
@@ -2561,12 +2606,14 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
         face(v, 62, 'ko'), h('span', { class: 'g-boum__pof' }, 'Pof !')),
       react);
     stage.append(page);
+    // Le choc d'abord, l'explosion juste après : on voit l'un écraser l'autre.
+    if (!calm()) setTimeout(() => page.querySelector('.g-boum__hit')?.before(film('explosion', 350, { ms: 1050, style: { left: 63, top: 8 } })), 640);
     // La bille retombe dans sa réserve : un nuage de poussière à chaque rebond, et des étoiles tout autour.
     if (!calm())
-      for (const [ms, t, x, y] of [[1480, 92, 78, 46], [1730, 58, 95, 64]]) setTimeout(() => {
+      for (const [ms, t, x, y] of [[1640, 92, 78, 46], [1890, 58, 95, 64]]) setTimeout(() => {
         page.querySelector('.g-boum__mini--b')?.append(film('poussiere', t, { ms: 380, style: { left: x, top: y } }));
       }, ms);
-    await Promise.race([closed, sleep(tag ? 3300 : 2700)]);
+    await Promise.race([closed, sleep(tag ? 3500 : 2950)]);
     if (disposed) return;
     page.classList.add('g-boum--out');
     await sleep(calm() ? 0 : 300);
@@ -2768,9 +2815,29 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
   };
   /**
    * La bille avance de trou en trou : un seul trajet continu, un rebond par trou, qui s'allonge au dernier.
-   * impact : le dernier saut part très haut et retombe au ralenti sur la bille qu'il va renvoyer.
+   * impact : le dernier saut part très haut et retombe au ralenti sur la bille qu'il va renvoyer ; suspendue : elle reste en
+   * l'air au-dessus d'elle (c'est l'écrasement de Blender qui la fait retomber).
    */
-  const hop = async (s: number, i: number, from: number, steps: number, sp: number, lap = false, impact = false) => {
+  const cacher = (r: PawnRef, oui: boolean) => {
+    const e = pawnEls.get(key(r))!;
+    e.outer.classList.toggle('pawn--cachee', oui);
+    e.shade.classList.toggle('pawn--cachee', oui);
+  };
+  /**
+   * L'écrasement : la bille suspendue s'abat sur l'autre et l'aplatit comme une crêpe, le bois se fend. On rend la main quand
+   * la victime est éjectée ; la vraie bille reprend alors sa place sous nos yeux.
+   */
+  const ecraserBille = async (a: PawnRef, p: number, v: PawnRef) => {
+    const [x, y] = center2(a.s, a.i, p), k = proj.scaleAtY(y) * pawnBoost(), MS = 860;
+    if (!eclats.ecraser(x, y - Z.ps * 0.12, (Z.ps / 2) * k * 1.5, tint(a.s).c, tint(v.s).c, MS)) { place(a.s, a.i, p); return; }
+    cacher(a, true);
+    cacher(v, true);
+    place(a.s, a.i, p);
+    setTimeout(() => cacher(a, false), MS - 60);
+    // L'instant du contact (quatrième image sur seize).
+    await sleep((MS * 3) / 16);
+  };
+  const hop = async (s: number, i: number, from: number, steps: number, sp: number, lap = false, impact = false, suspendue = false) => {
     const path = walk(from, steps, lap), fin = path[path.length - 1] ?? from;
     if (!path.length) return from;
     if (calm()) {
@@ -2819,15 +2886,92 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
       focus(...center2(s, i, fin));
       sfx('elan');
       await anime(80, (u) => porter(s, i, A[0], A[1], 0, { e: -0.3 * u }));
+      if (suspendue) {
+        // Elle monte au-dessus de sa victime et s'y arrête, le temps qu'on comprenne : la suite est dans `ecraserBille`.
+        let ou: [number, number, number] | null = null, u0 = 0;
+        sol.trainee(tint(s).c, () => ou);
+        await anime(430, (u) => {
+          const w = 1 - (1 - u) ** 2.4;
+          ou = porter(s, i, A[0] + (B[0] - A[0]) * w, A[1] + (B[1] - A[1]) * w, r * 3.1 * Math.sin((Math.min(1, u * 1.15) * Math.PI) / 2), { gros: 1 + 0.45 * w });
+          tourner(s, i, (u - u0) * 60, Math.atan2(B[1] - A[1], B[0] - A[0]));
+          u0 = u;
+        });
+        ou = null;
+        return fin;
+      }
       await vol(s, i, A, B, 560, r * 3.4, { gros: 0.4, tours: 1.3, allure: (u) => (u < 0.66 ? 0.56 * (1 - (1 - u / 0.66) ** 2.2) : 0.56 + 0.44 * ((u - 0.66) / 0.34) ** 2.6) });
     }
     place(s, i, fin);
     return fin;
   };
-  const flyCard = (seat: number, card: Card, prev: GameState) => {
+  // ---------- Les cartes en vol (src/ui/board/cartes3d.ts) ----------
+  // Elles vivent dans un calque posé sur tout l'écran : chaque place est donc donnée dans le repère de l'écran de jeu.
+  const vol3d = cartes3d(root);
+  /** Peut-on montrer les cartes en volume ? (sinon, la carte plate d'avant ; en manette, la table est sur la tablette) */
+  const volOk = () => vol3d.pret && layout !== 'manette' && !calm();
+  /** Un point de la scène, dans le repère de l'écran de jeu, avec l'échelle de la scène. */
+  const ecran = (x: number, y: number): [number, number, number] => {
+    const r = stage.getBoundingClientRect(), o0 = root.getBoundingClientRect(), k = r.width / STAGE_W || 1;
+    return [r.left - o0.left + x * k, r.top - o0.top + y * k, k];
+  };
+  /** La carte n° i d'une main de n cartes : à sa place dans l'éventail (ou dans la rangée, sur un pliant). */
+  const poseMain = (i: number, n: number): PoseCarte => {
+    if (fold) {
+      const [hx, hy] = handSpot(i, n), r = hand.getBoundingClientRect(), o0 = root.getBoundingClientRect(), k = r.width / (hand.offsetWidth || 1);
+      return { x: r.left - o0.left + (hx + CARD_W / 2) * k, y: r.top - o0.top + (hy + CARD_H / 2) * k, h: CARD_H * k };
+    }
+    const m = i - (n - 1) / 2, pas = n > 1 ? Math.min(64, (STAGE_W - 28 - CARD_W) / (n - 1)) : 0, [x, y, k] = ecran(STAGE_W / 2 + m * pas, 538 + 32 + Math.abs(m) * 10 + CARD_H / 2);
+    return { x, y, h: CARD_H * k, rot: m * 6 };
+  };
+  /** Chez un joueur : sur son perso (ou sur sa fiche, à côté du plateau). */
+  const poseChez = (s: number): PoseCarte => {
+    const f = fold && avMode() === 'fiches' ? ficheEls.get(s)?.root.getBoundingClientRect() : null, o0 = root.getBoundingClientRect();
+    if (f?.width) return { x: f.left - o0.left + f.width / 2, y: f.top - o0.top + f.height / 2, h: 46, rot: -8 };
+    const [ax, ay] = g.avs[armOf(N, me, s)], [x, y, k] = ecran(BOARD_X + ax, BOARD_Y + ay);
+    return { x, y, h: 44 * k, rot: ax < 150 ? -14 : ax > 210 ? 14 : 5 };
+  };
+  const posePile = (deck = false): PoseCarte => {
+    const ds = N === 4 ? (pg ? 1 : 0.88) : 0.72, [dx, dy, sc] = proj.at(180 + (deck ? -34 : 34) * ds, 180, deck ? 8 : 0), [x, y, k] = ecran(BOARD_X + dx, BOARD_Y + dy);
+    return { x, y, h: 76 * ds * sc * k, rot: deck ? -7 : 6, couche: tiltFor().deg };
+  };
+  /** La carte reçue de ton partenaire attend ici, face cachée, le temps que tout le monde ait donné. */
+  const poseRecue = (): PoseCarte => {
+    const cache = recue.hidden;
+    recue.hidden = false;
+    const r = recue.getBoundingClientRect(), o0 = root.getBoundingClientRect();
+    recue.hidden = cache;
+    return { x: r.left - o0.left + r.width / 2, y: r.top - o0.top + r.height / 2, h: r.height * 0.9, rot: 8 };
+  };
+  /** Cartes en route vers ta main : leur place reste vide jusqu'à ce qu'elles s'y posent. */
+  const enRoute = new Set<Card>();
+  const arrivee = (c: Card) => {
+    enRoute.delete(c);
+    hand.querySelector(`[data-carte="${c}"]`)?.classList.remove('pcard--route');
+  };
+  /** Le choc d'une carte qui claque sur la pile. */
+  const clac = () => {
+    const ds = N === 4 ? (pg ? 1 : 0.88) : 0.72, [dx, dy] = proj.at(180 + 34 * ds, 180);
+    sol.onde(dx, dy, '#fff', 40, 380);
+    eclats.traits(dx, dy, 8, 24, 44, '#fff', 260);
+  };
+
+  /** Une carte jouée : elle part de ta main, ou de chez celui qui joue (elle se retourne alors en vol). jetee : défaussée sans soin. */
+  const flyCard = (seat: number, card: Card, prev: GameState, jetee = false) => {
+    const aMoi = seat === me && !watching;
+    if (volOk()) {
+      const hd = prev.hands[me], de = aMoi ? poseMain(Math.max(0, hd.indexOf(card)), hd.length) : poseChez(seat);
+      sfx('carte');
+      void vol3d.voler({ geste: jetee ? 'jeter' : aMoi ? 'poser' : 'abattre', carte: card, de: aMoi ? { ...de, y: de.y - 24 } : de, a: posePile(), pose: () => {
+        if (disposed) return;
+        shown = card;
+        renderDiscard(true);
+        clac();
+      } });
+      return;
+    }
     const c = cardLook(card), ds = N === 4 ? (pg ? 1 : 0.88) : 0.72;
     let x0: number, y0: number, r0: number, s0: number;
-    if (seat === me && !watching) {
+    if (aMoi) {
       const hd = prev.hands[me], idx = Math.max(0, hd.indexOf(card)), m = idx - (hd.length - 1) / 2;
       [x0, y0, r0, s0] = [STAGE_W / 2 + m * 56, 592, 0, 1];
       if (fold) {
@@ -2850,6 +2994,53 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     sfx('carte');
     setTimeout(() => { shown = card; renderDiscard(true); }, 450);
   };
+  /** Aucun coup possible : toute la main part au milieu de la table, jetée carte après carte, puis s'efface. */
+  const jeterMain = async (seat: number, prev: GameState) => {
+    const cartes = prev.hands[seat] ?? [], aMoi = seat === me && !watching;
+    if (!volOk() || !cartes.length) return;
+    const pile = posePile(), n = cartes.length;
+    await Promise.all(cartes.map((c, i) => {
+      const a = (i * 2.4 + seat) % 6.28, d = pile.h * 0.34;
+      setTimeout(() => { if (!disposed) sfx('carte'); }, i * 90);
+      return vol3d.voler({ geste: 'jeter', carte: aMoi ? c : '', de: aMoi ? poseMain(i, n) : poseChez(seat), delai: i * 90, fondu: 260,
+        a: { ...pile, x: pile.x - pile.h * 0.2 + Math.cos(a) * d, y: pile.y + Math.sin(a) * d * 0.6, rot: (i * 47 + seat * 20) % 70 - 35 } });
+    }));
+  };
+  // ---------- L'échange : qui a donné, et les cartes qui changent de main ----------
+  const dons = new Set<string>();
+  /** Une place vient de donner : sa carte vole, face cachée, jusqu'à son partenaire. */
+  const volerDon = (s: number, prev: GameState, next: GameState) => {
+    const cle = `${prev.dealNo}.${s}`, vers = partner(N, s);
+    if (dons.has(cle)) return;
+    dons.add(cle);
+    if (!volOk()) return;
+    const aMoi = s === me && !watching, pourMoi = vers === me && !watching;
+    const reste = next.hands[me] ?? [], i = aMoi ? prev.hands[me].findIndex((c) => !reste.includes(c)) : -1;
+    sfx('carte');
+    if (pourMoi) recue.classList.add('g-recue--vol');
+    void vol3d.voler({
+      // La tienne se retourne en partant ; celles des autres se voient toujours de dos.
+      geste: aMoi ? 'donner' : 'distribuer', ms: aMoi ? undefined : 620, carte: aMoi && i >= 0 ? prev.hands[me][i] : '', main: true,
+      de: aMoi ? { ...poseMain(Math.max(0, i), prev.hands[me].length) } : poseChez(s), a: pourMoi ? poseRecue() : poseChez(vers), fondu: pourMoi ? 0 : 140,
+      pose: () => {
+        if (disposed) return;
+        // Celui qui la reçoit l'attrape.
+        if (!pourMoi) avEls[vers].face.animate?.([{ transform: 'none' }, { transform: 'translateY(4px) scale(1.16,.84)', offset: 0.3 }, { transform: 'translateY(-5px) scale(.93,1.1)', offset: 0.62 }, { transform: 'none' }], { duration: 420 });
+      },
+    }).then(() => { if (!disposed) recue.classList.remove('g-recue--vol'); });
+  };
+  /** Tout le monde a donné : la carte de ton partenaire se retourne et entre dans ta main. */
+  const recevoir = async (prev: GameState, next: GameState) => {
+    const avant = prev.hands[me] ?? [], carte = next.hands[me]?.find((c) => !avant.includes(c) && c !== '?');
+    if (!carte || watching || !volOk()) return;
+    enRoute.add(carte);
+    render();
+    recue.classList.add('g-recue--partie');
+    const i = next.hands[me].indexOf(carte);
+    await vol3d.voler({ geste: 'recevoir', carte, main: true, de: poseRecue(), a: poseMain(i, next.hands[me].length) });
+    sfx('carte');
+    arrivee(carte);
+  };
 
   /** replay : le coup est rejoué à la fin de la partie, avec le moment annoncé la première fois ('' : aucun). */
   const animateMove = async (prev: GameState, next: GameState, replay?: string) => {
@@ -2863,16 +3054,16 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     clearSel();
     render();
     if (move.kind === 'discard') {
-      if (move.card) flyCard(seat, move.card, prev);
+      const jet = move.card ? (flyCard(seat, move.card, prev, true), null) : jeterMain(seat, prev);
       toast(mine ? (move.card ? 'Carte défaussée.' : 'Aucun coup : tu passes la donne.') : `${nameOf(seat)} ${move.card ? 'défausse' : 'passe la donne'}`);
-      await sleep(700);
+      await Promise.all([jet, sleep(700)]);
       return;
     }
     flyCard(seat, move.card, prev);
     if (isRescue(move)) {
       // Sortie de secours : la 2e carte suit la première sur la défausse.
       const second = move.pair;
-      setTimeout(() => { if (!disposed) flyCard(seat, second, prev); }, 170);
+      setTimeout(() => { if (!disposed) flyCard(seat, second, prev, true); }, 170);
       if (!mine) toast(`${nameOf(seat)} défausse deux cartes pour sortir une bille`);
     }
     if (mine) {
@@ -2883,6 +3074,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
             : victim ? 'BOUM ! Bien visé.' : move.kind === 'step' && move.steps >= 10 ? 'Grosse avance !' : 'Beau coup !');
     } else if (Math.random() < 0.3 && src.local) bubble(seat, REPLIES[Math.floor(Math.random() * REPLIES.length)]);
     await sleep(380);
+    let crepe: PawnRef | null = null;
     if (move.kind === 'exit') {
       await sortir(move.pawn.s, move.pawn.i);
       const [x, y] = center2(move.pawn.s, move.pawn.i, 0);
@@ -2890,8 +3082,12 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
       sfx('sortie');
       land(move.pawn.s, move.pawn.i, 0, 'SORTI !', 0, 'sortie');
     } else if (move.kind === 'step') {
-      const p = await hop(move.pawn.s, move.pawn.i, prev.pawns[move.pawn.s][move.pawn.i].p, move.steps, sp, move.lap, next.lastCaptures.length > 0);
-      land(move.pawn.s, move.pawn.i, p, move.steps > 0 ? '+' + move.steps : String(move.steps), move.steps);
+      // Une seule victime, sur le trou d'arrivée : elle se fait écraser sous nos yeux.
+      const seule = next.lastCaptures.length === 1 ? next.lastCaptures[0] : null;
+      if (seule && eclats.preparer(tint(move.pawn.s).c, tint(seule.s).c)) crepe = seule;
+      const p = await hop(move.pawn.s, move.pawn.i, prev.pawns[move.pawn.s][move.pawn.i].p, move.steps, sp, move.lap, next.lastCaptures.length > 0, !!crepe);
+      if (crepe) await ecraserBille(move.pawn, p, crepe);
+      else land(move.pawn.s, move.pawn.i, p, move.steps > 0 ? '+' + move.steps : String(move.steps), move.steps);
     } else if (move.kind === 'swap') {
       const a = move.pawn, b = move.target;
       const pa = next.pawns[a.s][a.i].p, pb = next.pawns[b.s][b.i].p;
@@ -2925,7 +3121,21 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
       const spot = (v: PawnRef) => center2(v.s, v.i, prev.pawns[v.s][v.i].p);
       if (caps.length === 1) focus(...spot(caps[0]));
       // Arrêt sur image : deux battements de cil sur le choc, avant que tout parte.
-      if (!calm()) {
+      const secouer = () => {
+        board.classList.remove('board--shake');
+        void board.offsetWidth;
+        board.classList.add('board--shake');
+        sfx('boum');
+      };
+      if (crepe) {
+        // La crêpe d'abord : le plateau tremble, on la voit s'aplatir, et l'explosion ne part qu'ensuite.
+        secouer();
+        feel(crepe.s === me ? 'aie' : mine ? 'boum' : 'choc', true);
+        if (crepe.s !== seat) setFlash(crepe.s, 'ko', 1500);
+        await sleep(250);
+        const v = crepe;
+        setTimeout(() => cacher(v, false), 60);
+      } else if (!calm()) {
         const eclair = h('i', { class: 'g-eclair', 'aria-hidden': 'true' });
         stage.append(eclair);
         setTimeout(() => eclair.remove(), 260);
@@ -2934,22 +3144,21 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
       for (const v of caps) {
         const [x, y] = spot(v);
         sol.onde(x, y, '#ffcf1f', 92, 620);
-        eclats.explosion(x, y - 6, caps.length > 1 ? 150 : 185);
+        if (crepe) setTimeout(() => { if (!disposed) eclats.explosion(x, y - 10, 150); }, 170);
+        else eclats.explosion(x, y - 6, caps.length > 1 ? 150 : 185);
         eclats.traits(x, y, 13, 34, 104, '#fff', 360);
         // L'effet et le cri de celui qui renvoie la bille (boutique).
-        boomFx((it) => fx('board', it), lookOfSeat(seat), x, y, tint(seat).c, { x: Math.min(290, Math.max(70, x)), y: Math.max(50, y - 34) }, eclats);
+        // (Après une crêpe, il attend un instant : on la voit d'abord.)
+        setTimeout(() => { if (!disposed) boomFx((it) => fx('board', it), lookOfSeat(seat), x, y, tint(seat).c, { x: Math.min(290, Math.max(70, x)), y: Math.max(50, y - 34) }, eclats); }, crepe ? 190 : 0);
       }
       tocPeek();
-      board.classList.remove('board--shake');
-      void board.offsetWidth;
-      board.classList.add('board--shake');
-      sfx('boum');
+      if (!crepe) secouer();
       // Les persos réagissent : ceux qu'on renvoie sont sonnés, puis enragent ; celui qui frappe jubile.
       const hitSeats = [...new Set(caps.map((v) => v.s))];
       hitSeats.forEach((s) => { if (s !== seat) setFlash(s, 'ko', 1500); });
       // Dans la main : fort quand une de tes billes repart dans ta réserve, net quand c'est toi qui renvoies,
       // et un petit choc pour toute la table quand le plateau tremble.
-      feel(caps.some((v) => v.s === me) ? 'aie' : mine ? 'boum' : 'choc', true);
+      if (!crepe) feel(caps.some((v) => v.s === me) ? 'aie' : mine ? 'boum' : 'choc', true);
       // Arrêt sur image, puis la caméra recule pour suivre la bille jusqu'à sa réserve.
       await sleep(280);
       staged = false;
@@ -3008,6 +3217,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
 
   const animate = async (prev: GameState, next: GameState, reset: boolean) => {
     if (reset) {
+      enRoute.clear();
       closeSheet();
       closeVictory();
       view = next;
@@ -3027,6 +3237,10 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     // Le coup d'un autre (ex. un robot qui échange sa carte) ne doit pas effacer la sélection en cours.
     const sameHand = JSON.stringify(prev.hands[me]) === JSON.stringify(next.hands[me]);
     if (moved || prev.phase !== next.phase || !sameHand) clearSel();
+    // Pendant l'échange : chaque carte donnée traverse la table, pour tout le monde. La partie n'attend pas la fin du vol.
+    const donneurs = prev.phase === 'exchange' && (next.phase === 'exchange' || next.phase === 'play')
+      ? prev.exchange.flatMap((c, s) => (!c && (next.phase === 'play' || next.exchange[s]) ? [s] : [])) : [];
+    donneurs.forEach((s) => volerDon(s, prev, next));
     view = next;
     syncPawns(next);
     syncTension(next);
@@ -3049,8 +3263,14 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
       if (!watching) {
         // Un instant après : si c'est ta carte qui boucle l'échange, ton « Donner » vibre encore sous le doigt.
         setTimeout(() => { if (!disposed) tap('carte'); }, 180);
-        toast(`${nameOf(partner(N, me))} t’a passé une carte`, 1000);
-        await sleep(1050);
+        toast(`${nameOf(partner(N, me))} t’a passé une carte`, 1300);
+        // La dernière carte donnée finit son vol, puis la tienne se dévoile.
+        if (volOk()) {
+          const c = next.hands[me]?.find((q) => !(prev.hands[me] ?? []).includes(q) && q !== '?');
+          if (c) { enRoute.add(c); render(); }
+          if (donneurs.length) await sleep(donneurs.includes(partner(N, me)) ? 600 : 260);
+          await recevoir(prev, next);
+        } else await sleep(1050);
       }
       // Qui ouvre la donne, en grand pour toute la table.
       const first = nameOf(next.turn);
@@ -3410,6 +3630,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
       disposed = true;
       sol.stop();
       eclats.stop();
+      vol3d.stop();
       tilt3d?.stop();
       music(false);
       closeVictory();
