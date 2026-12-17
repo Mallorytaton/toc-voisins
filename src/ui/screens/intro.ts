@@ -5,8 +5,10 @@ import { googleThenGo } from './account';
 import { DEMO } from '../demo';
 import { h } from '../dom';
 import { CHARS, COL, COLOR_NAMES, type CharId, type ColorName } from '../kit/data';
-import { avatar, backButton, bille, button, playingCard } from '../kit/kit';
+import { ICONS, avatar, backButton, bille, button, icon, playingCard } from '../kit/kit';
 import type { Humeur } from '../kit/perso';
+import { EXEMPLE, ecrire, estRecette } from '../kit/recette';
+import { brouillon } from './atelier';
 import { ROUTES, go, takeLink } from '../nav';
 import { mascot } from '../mascot';
 import { burstEl } from '../planche';
@@ -105,22 +107,26 @@ export function onboardScreen(): HTMLElement {
 
 export function pickScreen(): HTMLElement {
   const p = draftProfile();
-  let char = p.char;
-  let color = p.color;
+  // Un avatar composé dans l'atelier pendant l'inscription revient ici, avec le surnom déjà tapé.
+  let char = brouillon.char ?? p.char;
+  let color = brouillon.color ?? p.color;
+  const compose: CharId | null = estRecette(char) ? char : null;
   const disc = h('div', { class: 'pick__disc' });
   const name = h('span', { class: 'tag pick__name' });
   const grid = h('div', { class: 'pick__grid' });
   const colors = h('div', { class: 'pick__colors', role: 'group', 'aria-label': 'Ta couleur' });
   const nick = h('input', {
-    class: 'field field--big', value: p.nick || (DEMO ? 'Frédo' : ''), placeholder: 'Ex. Frédo', maxlength: NICK_MAX, 'aria-label': 'Ton surnom',
+    class: 'field field--big', value: brouillon.nick || p.nick || (DEMO ? 'Frédo' : ''), placeholder: 'Ex. Frédo', maxlength: NICK_MAX, 'aria-label': 'Ton surnom',
     autocomplete: 'nickname', enterkeyhint: 'done',
   });
   const COLOR_LABEL: Record<ColorName, string> = { coral: 'Rouge', blue: 'Bleu', yellow: 'Jaune', teal: 'Turquoise', violet: 'Violet', rose: 'Rose' };
 
+  const creer = h('button', { class: 'pick__creer', type: 'button', onclick: () => { Object.assign(brouillon, { char, color, nick: nick.value }); if (compose) brouillon.char = compose; go(ROUTES.atelier); } });
+
   const draw = () => {
     // Le héros choisi, en grand devant son étoile (blanche quand il est lui-même jaune).
     disc.replaceChildren(...burstEl(color === 'yellow' ? '#fff' : 'var(--jaune)', 15, 38, 6), avatar(char, color, 132, 'joie'));
-    name.textContent = CHARS.find((c) => c.id === char)!.name;
+    name.textContent = CHARS.find((c) => c.id === char)?.name ?? 'Ton avatar';
     grid.replaceChildren(...CHARS.map((c) => {
       const on = c.id === char;
       return h('button', {
@@ -128,6 +134,7 @@ export function pickScreen(): HTMLElement {
         onclick: () => { char = c.id; draw(); },
       }, avatar(c.id, color, 52, on ? 'joie' : 'content'), c.name);
     }));
+    creer.replaceChildren(avatar(compose ?? ecrire(EXEMPLE), color, 46, 'joie'), h('span', null, h('b', null, compose ? 'Retoucher mon avatar' : 'Créer mon avatar'), h('small', null, 'Yeux, coiffure, chapeau, tenue… à toi de jouer')), icon(ICONS.arrow, 20, 3.4));
     colors.replaceChildren(...COLOR_NAMES.map((k) => {
       const on = k === color;
       return h('button', {
@@ -140,6 +147,7 @@ export function pickScreen(): HTMLElement {
 
   const done = () => {
     saveProfile({ char, color, nick: nick.value });
+    Object.assign(brouillon, { char: null, color: null, nick: '' });
     if (!DEMO && navigator.onLine) syncProfile().catch((e) => console.warn('profil', e));
     go(takeLink() ?? ROUTES.home);
   };
@@ -151,6 +159,7 @@ export function pickScreen(): HTMLElement {
         h('span', { class: 'pick__sub' }, 'Tu pourras en changer quand tu veux.'))),
     h('div', { class: 'pick__preview' }, disc, name),
     grid,
+    creer,
     h('div', { class: 'card pick__colorbox' }, h('span', { class: 't-label' }, 'Ta couleur'), colors),
     h('label', { class: 'pick__nick' }, h('span', { class: 't-label' }, 'Ton surnom'), nick),
     h('div', { class: 'spacer' }),

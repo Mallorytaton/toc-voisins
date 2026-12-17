@@ -68,7 +68,7 @@ export function playerScreen(id: string): { el: HTMLElement; cleanup: () => void
     const top = [
       h('div', { class: 'heros__star' },
         h('div', { class: 'heros__burst', 'aria-hidden': 'true' }, ...burstEl(p.color === 'yellow' ? '#fff' : 'var(--jaune)', 14, 37, 4)),
-        avatar(p.char, p.color, 178, 'content'),
+        avatar(p.char, p.color, 162, 'content'),
         h('div', { class: 'heros__lvl', 'aria-label': `Niveau ${level}` }, h('small', null, 'Niveau'), h('b', null, level))),
       h('h1', { class: 'heros__name' + (p.nick.length > 9 ? ' heros__name--long' : '') }, p.nick),
       titre ? h('span', { class: 'heros__titre' }, titre) : null,

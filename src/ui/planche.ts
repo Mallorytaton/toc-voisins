@@ -4,6 +4,7 @@
 import { burstPath } from './board/fx';
 import { h } from './dom';
 import { COL, type CharId, type ColorName } from './kit/data';
+import { portrait } from './kit/avatar3d';
 import { type Humeur, perso, persoSvg } from './kit/perso';
 import { type MascotMood, mascot, mascotSvg } from './mascot';
 
@@ -226,12 +227,16 @@ export async function plancheImage(p: Planche): Promise<Blob | null> {
     x.stroke();
   };
   const actor = async (a: PlancheActor, ax: number, ay: number, size: number, rot = 0, flip = false) => {
-    const img = await loadSvg(persoSvg(a.char, a.color, a.humeur, { flip }), 240);
+    // L'avatar complet (son cadre déborde d'un tiers) ; le dessin d'origine si ses pièces ne sont pas disponibles.
+    const av = await portrait(a.char, a.color, a.humeur, 480).catch(() => null);
+    const img = av ?? (await loadSvg(persoSvg(a.char, a.color, a.humeur, { flip }), 240));
     if (!img) return;
+    const cote = av ? (size * 160) / 120 : size;
     x.save();
     x.translate(ax + size / 2, ay + size / 2);
     x.rotate((rot * Math.PI) / 180);
-    x.drawImage(img, -size / 2, -size / 2, size, size);
+    if (av && flip) x.scale(-1, 1);
+    x.drawImage(img, -cote / 2, -cote / 2, cote, cote);
     x.restore();
   };
   /** Le cerne d'une case, redessiné par-dessus ce qui dépasse. */

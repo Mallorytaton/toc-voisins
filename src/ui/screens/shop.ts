@@ -5,10 +5,12 @@ import { type ShopItem, type ShopKind, SHOP, buy, lookOf, owns, wears } from '..
 import { draftProfile } from '../../app/profile';
 import { syncProfile } from '../../net/social';
 import { boomFx } from '../board/boom';
+import { etincelles } from '../board/etincelles';
 import { playFx } from '../board/fx';
 import { h, toast } from '../dom';
 import { COL } from '../kit/data';
 import { bille, billeSkin, button, tabbar } from '../kit/kit';
+import { bille3d } from '../rendus';
 import { inPage, signets, spread } from '../album/spread';
 import { mascot } from '../mascot';
 
@@ -39,7 +41,7 @@ export function shopScreen(o: { wide?: boolean } = {}): { el: HTMLElement; clean
   const coins = h('div', { class: 'tokens', role: 'img' }, h('i'), coinsN);
   const list = h('div', { class: 'scroll-y shop__list' });
   const save = () => { if (navigator.onLine) syncProfile().catch(() => undefined); };
-  const marble = (skin: string, size: number) => billeSkin(bille(draftProfile().color, { size }), skin);
+  const marble = (skin: string, size: number) => bille3d(billeSkin(bille(draftProfile().color, { size }), skin), skin, true);
   const of = (kind: ShopKind) => SHOP.filter((x) => x.kind === kind);
 
   /** L'étiquette sous un objet : son prix, « Portée » si c'est celui que tu portes, « À toi » si tu l'as déjà. */
@@ -53,9 +55,10 @@ export function shopScreen(o: { wide?: boolean } = {}): { el: HTMLElement; clean
     if (it.kind === 'cri') return h('div', { class: 'shop__fxbox' }, criEl(it, 150));
     if (it.kind === 'titre') return h('div', { class: 'shop__fxbox' }, h('span', { class: 'shop__titre shop__titre--grand' }, it.id === 'aucun' ? 'Sans titre' : it.name));
     if (it.kind === 'plateau') return h('div', { class: 'shop__board shop__board--' + it.id, style: it.id === 'peint' ? { backgroundImage: `url(${import.meta.env.BASE_URL}plateaux/peint-mini.jpg)` } : {} });
-    const layer = h('div', { class: 'shop__fx' });
+    const et = etincelles(120, 120, 60, () => 1), layer = h('div', { class: 'shop__fx' }, et.el);
+    Object.assign(et.el.style, { left: '-120px', top: '-120px' });
     const box = h('button', { class: 'shop__fxbox', type: 'button', 'aria-label': `Voir l’effet ${it.name}` }, marble(lookOf(draftProfile().look).bille, 30), layer);
-    const fire = () => boomFx((x) => playFx(layer, x), { boom: it.id }, 0, 0, COL[draftProfile().color].c);
+    const fire = () => boomFx((x) => playFx(layer, x), { boom: it.id }, 0, 0, COL[draftProfile().color].c, undefined, et);
     box.addEventListener('click', fire);
     setTimeout(fire, 350);
     return box;

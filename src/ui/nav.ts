@@ -26,6 +26,7 @@ export const ROUTES = {
   splash: '/',
   onboard: '/bienvenue',
   pick: '/perso',
+  atelier: '/atelier',
   home: '/accueil',
   friends: '/amis',
   ranking: '/classement',

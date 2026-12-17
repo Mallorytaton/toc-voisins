@@ -99,7 +99,15 @@ html.in-game, html.in-game body { overflow: hidden; height: 100%; min-height: 0;
    Un cadre de 360 × 360 ; le plan (bois, feutre, trous, pioche) y est incliné d'un bloc, comme vu de sa place.
    Les billes, les persos et les effets restent debout, posés aux positions vues à l'écran. */
 .board { position: absolute; z-index: 1; left: 16px; top: 70px; width: 360px; height: 360px; pointer-events: none; transition: clip-path .5s cubic-bezier(.3, .8, .3, 1); }
-.board--shake { animation: tocShake .45s ease-out; }
+.board--shake { animation: tocSecousse .6s linear; }
+@keyframes tocSecousse {
+  0%, 100% { translate: 0 0; rotate: 0deg; } 8% { translate: -11px 7px; rotate: -1.4deg; } 20% { translate: 10px -8px; rotate: 1.2deg; } 33% { translate: -8px -5px; rotate: -.8deg; }
+  47% { translate: 6px 5px; rotate: .6deg; } 62% { translate: -4px 2px; rotate: -.3deg; } 78% { translate: 2px -1px; rotate: .1deg; }
+}
+/* Le choc : la case blanchit, rayée d'encre, le temps de deux images */
+.g-eclair { position: absolute; z-index: 1; left: 5px; top: 78px; width: 383px; height: 310px; border-radius: 18px; pointer-events: none; background: repeating-conic-gradient(from 2deg at 50% 54%, #fff 0deg 5deg, var(--ink) 5deg 7deg, #fff 7deg 12deg, var(--jaune) 12deg 14deg); animation: tocEclair .24s steps(3, jump-none) both; }
+@keyframes tocEclair { 0% { opacity: 1; } 100% { opacity: 0; } }
+.etincelles { position: absolute; pointer-events: none; z-index: 3; }
 .board__cam { position: absolute; inset: 0; transform-origin: 0 0; transition: transform .5s cubic-bezier(.3, .8, .3, 1); }
 .board__plane { position: absolute; inset: 0; transform-origin: 50% 50%; transition: transform .7s cubic-bezier(.3, .8, .3, 1); }
 @media (prefers-reduced-motion: reduce) { .board, .board__cam, .board__plane { transition: none; } }
@@ -151,8 +159,20 @@ html.in-game, html.in-game body { overflow: hidden; height: 100%; min-height: 0;
 .board__photo { position: absolute; inset: 0; border: 3px solid var(--ink); border-radius: 8px; background: center / 100% 100% no-repeat; }
 .board--flat .board__photo { box-shadow: 0 10px 0 0 #a0703f, 0 10px 0 3px var(--ink), 9px 28px 0 3px rgba(22, 19, 31, .3); }
 .board--painted .pile { scale: .82; }
+/* Le plateau sculpté dans Blender, posé sur le plan : le bois, le feutre, les trous creusés. Les maisons, les réserves et les
+   anneaux de départ gardent dessous la couleur des joueurs (l'image n'y met que ses ombres et ses reflets). */
+.board__rendu { position: absolute; inset: 0; background: center / 100% 100% no-repeat; display: none; }
+.board--rendu .board__rendu { display: block; }
+.board--rendu .board__wood { border-color: transparent; background: none; }
+.board--rendu .board__wood::before, .board--rendu .board__center { display: none; }
+.board--rendu .hole { background: none; border-color: transparent; box-shadow: none; }
+.board--rendu .hole--start { background: var(--c); box-shadow: 0 0 0 3px var(--c); border: none; }
+.board--rendu .pad { border: none; }
 /* Maison et réserve de chaque joueur : un aplat à sa couleur */
 .pad { position: absolute; border: 2px solid var(--ink); }
+/* Une bille vient de rentrer : la maison s'allume */
+.pad--fete { animation: tocFete .9s ease-out; }
+@keyframes tocFete { 0%, 100% { box-shadow: 0 0 0 0 rgba(255, 207, 31, 0); filter: none; } 15% { box-shadow: 0 0 0 7px #ffcf1f, 0 0 0 9px var(--ink); filter: brightness(1.7); } 45% { box-shadow: 0 0 0 3px #ffcf1f, 0 0 0 5px var(--ink); filter: brightness(1.2); } 65% { box-shadow: 0 0 0 5px #ffcf1f, 0 0 0 7px var(--ink); filter: brightness(1.45); } }
 .pad--glow { animation: tocGlow 1.3s ease-in-out infinite; }
 .hole { position: absolute; border-radius: 50%; background: #3a1e0c; box-shadow: 0 1.5px 0 rgba(255, 236, 200, .8); }
 .hole--start { background: #fff; border: 3px solid var(--d); box-shadow: 0 0 0 1.5px var(--ink); }
@@ -197,21 +217,29 @@ html.in-game, html.in-game body { overflow: hidden; height: 100%; min-height: 0;
 :root[data-tic] .pawn > .tic, :root[data-tic] .pcard--wait > .tic { display: none; }
 :root[data-tic] .pawn--pick > .tic { display: block; inset: -11px; border-radius: 50%; }
 .pawn--cand > .bille { box-shadow: 0 0 0 2.5px var(--jaune), 0 0 0 4.5px var(--ink); animation: tocBob .9s ease-in-out infinite; }
-/* BOUM : la bille renvoyée tournoie en l'air avant de retomber dans sa réserve. */
-.bille--ko { animation: tocKo .73s cubic-bezier(.3, .6, .4, 1); }
-@keyframes tocKo { 0% { rotate: 0deg; scale: 1; } 45% { scale: 1.5; } 100% { rotate: 720deg; scale: 1; } }
 /* Fin de partie serrée : le cadre de la case rougit et bat au rythme du cœur de la musique (1,32 s).
    Il est posé sur la case, sous le plateau : là où le plateau, ses persos et leurs étiquettes débordent de la case,
    ils passent devant le cadre. */
 .g-tense { position: absolute; z-index: 0; left: 5px; top: 78px; width: 383px; height: 310px; border-radius: 18px; pointer-events: none; opacity: 0; transition: opacity 1s; box-shadow: inset 0 0 0 7px var(--rouge), inset 0 0 0 10px var(--ink); }
 .game--tense .g-tense { opacity: 1; animation: tocTense 1.32s ease-in-out infinite; }
 @keyframes tocTense { 0%, 100% { opacity: .55; } 12% { opacity: 1; } 30% { opacity: .55; } }
-@media (prefers-reduced-motion: reduce) { .bille--ko, .game--tense .g-tense, .pawn--cand > .bille { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .pad--fete, .board--shake, .game--tense .g-tense, .pawn--cand > .bille { animation: none; } }
+
+/* Une bille de plus à la maison : le chiffre claque */
+.g-score b.g-score__plus { display: inline-block; animation: tocPlusUn .7s cubic-bezier(.3, 1.5, .5, 1); }
+@keyframes tocPlusUn { 0% { scale: 1; } 25% { scale: 2.1; rotate: -14deg; } 55% { scale: .9; rotate: 5deg; } 100% { scale: 1; rotate: 0deg; } }
 
 /* ---- Les persos autour du plateau ---- */
 .seat-av { position: absolute; z-index: 900; pointer-events: none; transition: transform .4s cubic-bezier(.3, 1.6, .5, 1), left .5s, top .5s; }
 .seat-av > .avatar { position: relative; z-index: 1; display: block; }
 /* À qui le tour : une étoile jaune tourne derrière le perso (son contour d'encre tourne avec elle) */
+/* Le médaillon : la couleur du joueur reste lisible derrière son avatar, quels que soient sa coiffure et son chapeau */
+.seat-av::before { content: ''; position: absolute; z-index: 1; inset: -2px; border: 2.5px solid var(--ink); border-radius: 50%; background: radial-gradient(circle, rgba(255, 255, 255, .34) 1.2px, rgba(255, 255, 255, 0) 1.6px) 0 0 / 6px 6px, var(--c); }
+.board--flat .seat-av::before { inset: 4px; }
+/* Les persos respirent ; celui dont c'est le tour sautille d'impatience */
+.seat-av > .avatar { transform-origin: 50% 90%; animation: tocRespire 2.8s ease-in-out infinite; }
+.seat-av--turn > .avatar { animation: tocImpatient 1.1s ease-in-out infinite; }
+@keyframes tocImpatient { 0%, 56%, 100% { transform: none; } 10% { transform: scale(1.07, .91); } 28% { transform: translateY(-6px) scale(.96, 1.06); } 46% { transform: scale(1.06, .93); } }
 .seat-av__pulse, .seat-av__spin { position: absolute; z-index: 0; clip-path: polygon(50% 0, 59% 22%, 79% 7%, 76% 31%, 100% 30%, 83% 48%, 100% 65%, 77% 66%, 81% 91%, 60% 77%, 50% 100%, 40% 77%, 19% 91%, 23% 66%, 0 65%, 17% 48%, 0 30%, 24% 31%, 21% 7%, 41% 22%); animation: tocSpinSlow 8s linear infinite; }
 .seat-av__pulse { inset: -16px; background: var(--ink); }
 .seat-av__spin { inset: -12.5px; background: var(--jaune); }
@@ -383,7 +411,18 @@ html.in-game, html.in-game body { overflow: hidden; height: 100%; min-height: 0;
 .hand .pcard[data-side='end'] .pcard__badge { justify-content: flex-end; }
 .hand .pcard[aria-pressed='true'] { box-shadow: 0 5px 0 var(--ink); }
 .hand .pcard[aria-pressed='true'] .pcard__badge { background: var(--jaune); }
-.hand .pcard--deal { animation: tocDeal .6s cubic-bezier(.2, 1.25, .4, 1) both; }
+/* La donne : la carte part du paquet, dos visible, et se retourne au-dessus de la main */
+.hand .pcard--deal { animation: tocDonne .52s var(--dt, 0ms) cubic-bezier(.25, .7, .3, 1) both; }
+.hand .pcard--deal::after { content: 'TOC'; pointer-events: none; position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; background: var(--rouge); color: #fff; font: 400 30px/1 var(--fx); letter-spacing: .04em; text-shadow: 0 3px 0 var(--ink); box-shadow: inset 0 0 0 5px var(--rouge), inset 0 0 0 8px #fff; animation: tocDos .52s var(--dt, 0ms) linear both; }
+@keyframes tocDonne {
+  0% { translate: var(--dx, -30px) var(--dy, -380px); scale: .46; opacity: 0; } 4% { opacity: 1; }
+  50% { translate: calc(var(--dx, 0px) * .22) calc(var(--dy, -380px) * .16 - 26px); scale: 1.02; animation-timing-function: ease-in; }
+  62% { scale: .04 1.08; animation-timing-function: ease-out; } 78% { translate: 0 -14px; scale: 1.07; } 90% { translate: 0 3px; scale: 1.02 .97; } 100% { translate: 0 0; scale: 1; opacity: 1; }
+}
+@keyframes tocDos { 0%, 61.9% { opacity: 1; } 62%, 100% { opacity: 0; } }
+.g-vole { position: absolute; left: -27px; top: -38px; width: 54px; height: 76px; }
+.board__deck--donne > i:last-child { animation: tocPaquet .1s linear 9; }
+@keyframes tocPaquet { 50% { translate: 1.5px -2px; } }
 /* Pas ton tour : les cartes passent en retrait, mais restent lisibles pour préparer ton coup */
 .hand .pcard--wait { filter: brightness(.82) saturate(.7); }
 @media (hover: hover) { .hand .pcard:not([aria-pressed='true']):hover { translate: 0 -8px; } }
@@ -546,8 +585,27 @@ html.in-game, html.in-game body { overflow: hidden; height: 100%; min-height: 0;
   display: flex; flex-direction: column; align-items: center; gap: 9px; padding: 14px 16px 12px;
 }
 .victory__rays { position: absolute; left: 50%; top: 30%; width: 1100px; height: 1100px; margin: -550px 0 0 -550px; border-radius: 50%; background: repeating-conic-gradient(rgba(255, 255, 255, .15) 0 5deg, rgba(255, 255, 255, 0) 5deg 12deg); animation: tocSpin 40s linear infinite; }
-.victory__confetti { position: absolute; inset: 0; pointer-events: none; }
-.victory__confetti i { position: absolute; top: -14px; width: 9px; height: 14px; border: 1.5px solid var(--ink); border-radius: 2px; animation: tocFall 2.6s linear infinite; }
+.victory__pluie { z-index: 0; }
+/* Le mot en volume sur toute la largeur ; dessous, la coupe qui tourne entre les deux gagnants */
+.victory__head--3d { position: relative; height: 128px; }
+.victory__head--3d .mot3d--victoire { position: absolute; left: -10px; top: -14px; width: 318px; filter: drop-shadow(4px 6px 0 var(--ink)); }
+.mot3d--victoire > i { animation: tocLettre .5s calc(.1s + var(--i) * .065s) cubic-bezier(.3, .9, .4, 1) both, tocVague 1.9s calc(1.1s + var(--i) * .09s) ease-in-out infinite; }
+@keyframes tocVague { 0%, 60%, 100% { translate: 0 0; } 30% { translate: 0 -7px; } }
+.victory__head--3d .victory__duo { position: absolute; right: -6px; bottom: -14px; display: flex; align-items: flex-end; gap: 0; z-index: 3; }
+.victory__head--3d .victory__duo > .film { order: 1; margin: 0 -14px; z-index: 1; animation-delay: 0s; }
+.victory__head--3d .victory__duo > .avatar:last-child { order: 2; }
+.victory__head--3d .victory__duo > .avatar { transform-origin: 50% 92%; animation: tocJubile .56s ease-in-out infinite; }
+.victory__head--3d .victory__duo > .avatar:last-child { animation-delay: -.28s; }
+/* La planche se compose sous nos yeux : la page arrive, puis ses cases claquent l'une après l'autre */
+.victory .planche { animation: tocPlanche .5s .25s cubic-bezier(.2, 1.1, .4, 1) both; }
+@keyframes tocPlanche { 0% { translate: 0 120px; rotate: 3deg; opacity: 0; } 100% { translate: 0 0; opacity: 1; } }
+.victory .case { animation: tocCase .42s cubic-bezier(.3, 1.4, .5, 1) both; animation-delay: .62s; }
+.victory .planche__grid > .case:nth-child(2) { animation-delay: .84s; }
+.victory .planche__grid > .case:nth-child(3) { animation-delay: 1.06s; }
+.victory .case--fin { animation-delay: 1.3s; }
+@keyframes tocCase { 0% { scale: 1.5; rotate: -5deg; opacity: 0; } 55% { scale: .95; rotate: 1deg; opacity: 1; } 100% { scale: 1; rotate: 0deg; opacity: 1; } }
+.victory .case__who--by { transform-origin: 50% 92%; animation: tocJubile .6s 1.4s ease-in-out infinite; }
+.victory__reward { animation: tocLettre .5s 1.7s cubic-bezier(.3, .9, .4, 1) both; }
 .victory__head { align-self: stretch; display: flex; align-items: center; justify-content: space-between; gap: 6px; flex: none; }
 .victory__title { font: 400 60px/.9 var(--fx); letter-spacing: .03em; color: #fff; text-shadow: var(--stroke-3), 5px 6px 0 var(--ink); rotate: -4deg; white-space: nowrap; padding: 6px 0 4px 4px; }
 .victory__title--long { font-size: 44px; }
@@ -625,27 +683,48 @@ html.in-game, html.in-game body { overflow: hidden; height: 100%; min-height: 0;
 /* Film de la partie : bouton pour l'arrêter */
 .g-skip { position: absolute; z-index: 45; right: 12px; top: 686px; height: 44px; padding: 3px 18px 0; border: 3px solid var(--ink); border-radius: 22px; background: #fff; color: var(--ink); font: 400 22px/1 var(--fx); letter-spacing: .04em; box-shadow: 0 4px 0 var(--ink); cursor: pointer; }
 .g-skip:disabled { opacity: .5; }
-@keyframes tocFall { from { transform: translateY(0) rotate(0); } to { transform: translateY(110vh) rotate(540deg); } }
 @keyframes tocFade { from { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .victory__rays, .victory__confetti i, .seat-av__spin, .seat-av__pulse { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .victory, .victory *, .seat-av__spin, .seat-av__pulse, .seat-av > .avatar, .hand .pcard--deal, .g-score b.g-score__plus { animation: none !important; } .hand .pcard--deal::after { display: none; } }
 
 /* ---- La page BOUM : une planche de BD plein écran à chaque bille renvoyée (maquette « Boum », cotes de 390 de large) ---- */
 .g-boum { position: absolute; z-index: 44; left: 0; top: 56px; width: 393px; height: 694px; background: var(--nuit); cursor: pointer; animation: tocFade .14s ease-out both; }
 /* Le fond déborde de la scène : sur un grand téléphone, la page couvre aussi les marges autour */
 .g-boum::before { content: ''; position: absolute; z-index: -1; inset: 0 -600px -600px; background: var(--nuit); }
 .g-boum > * { position: absolute; }
-.g-boum--out { opacity: 0; translate: 0 14px; transition: opacity .16s ease-in, translate .16s ease-in; pointer-events: none; }
+/* On tourne la page : elle pivote sur son bord gauche */
+.g-boum--out { transform-origin: -20px 50%; animation: tocPage .3s cubic-bezier(.6, 0, .9, .5) both; pointer-events: none; }
+@keyframes tocPage { 0% { transform: perspective(900px) rotateY(0deg); opacity: 1; } 80% { opacity: 1; } 100% { transform: perspective(900px) rotateY(-96deg); opacity: 0; } }
+/* Le tout premier instant : une image blanche rayée d'encre */
+.g-boum__choc { z-index: 9; inset: -60px -600px -600px; pointer-events: none; background: repeating-conic-gradient(from 1deg at calc(50% + 24px) 250px, #fff 0deg 4deg, var(--ink) 4deg 6deg, #fff 6deg 11deg, var(--jaune) 11deg 13deg); animation: tocEclair .2s steps(3, jump-none) both; }
+.g-boum > .film { z-index: 1; }
+.g-boum__by, .g-boum__hit { z-index: 2; }
+.g-boum > .mot3d--boum { z-index: 3; left: -4px; top: -34px; width: 402px; filter: drop-shadow(5px 8px 0 var(--ink)); animation: tocMotVit 2.6s 1s ease-in-out infinite; transform-origin: 40% 60%; }
+/* Chaque lettre tombe de très haut et claque ; les suivantes la bousculent */
+.mot3d--boum > i { animation: tocLettre .46s calc(.06s + var(--i) * .075s) cubic-bezier(.3, .9, .4, 1) both; }
+@keyframes tocLettre { 0% { transform: translate(40px, -150px) scale(3.1) rotate(24deg); opacity: 0; } 30% { opacity: 1; } 48% { transform: scale(.82, .7) rotate(-4deg); } 66% { transform: translateY(-12px) scale(1.12) rotate(3deg); } 84% { transform: translateY(2px) scale(.97); } 100% { transform: none; opacity: 1; } }
+@keyframes tocMotVit { 0%, 100% { rotate: 0deg; scale: 1; } 50% { rotate: -1.2deg; scale: 1.025; } }
 .g-boum__dots { left: -140px; top: 314px; width: 420px; height: 420px; border-radius: 50%; background: radial-gradient(circle, rgba(255, 255, 255, .13) 2px, rgba(255, 255, 255, 0) 2.6px) 0 0 / 11px 11px; }
 /* La grande case : le choc */
 .g-boum__case { left: 10px; top: 26px; width: 370px; height: 326px; border: 3px solid var(--ink); border-radius: 18px; background: var(--bleu); box-shadow: 5px 6px 0 var(--ink); overflow: hidden; rotate: -1.5deg; animation: tocSlam .3s cubic-bezier(.3, 1.4, .5, 1) both; }
 .g-boum__case > i { position: absolute; }
 .g-boum__case > i:first-child { inset: -80px; background: repeating-conic-gradient(from 0deg at 60% 52%, rgba(255, 255, 255, .2) 0deg 4deg, rgba(255, 255, 255, 0) 4deg 11deg); }
 .g-boum__case > i:last-child { left: -60px; top: -70px; width: 220px; height: 220px; border-radius: 50%; background: radial-gradient(circle, rgba(22, 19, 31, .3) 2px, rgba(22, 19, 31, 0) 2.6px) 0 0 / 10px 10px; }
-.g-boum__burst { left: 92px; top: 36px; width: 292px; height: 292px; rotate: 4deg; animation: tocBoumBurst .42s .08s cubic-bezier(.3, 1.5, .5, 1) both; }
+.g-boum__burst { left: 92px; top: 36px; width: 292px; height: 292px; rotate: 4deg; animation: tocBoumBurst .42s .08s cubic-bezier(.3, 1.5, .5, 1) both, tocBurstVit 1.4s .6s ease-in-out infinite; }
 .g-boum__burst > i { position: absolute; }
-.g-boum__line { height: 7px; border-radius: 4px; background: var(--ink); rotate: -14deg; animation: tocFade .2s .3s both; }
-.g-boum__by { left: 44px; top: 164px; rotate: -6deg; animation: tocBoumBy .34s .12s cubic-bezier(.2, 1.2, .4, 1) both; }
-.g-boum__hit { left: 262px; top: 104px; rotate: 26deg; animation: tocBoumHit .5s .2s cubic-bezier(.2, 1.3, .4, 1) both; }
+@keyframes tocBurstVit { 0%, 100% { scale: 1; rotate: 4deg; } 50% { scale: 1.05; rotate: 8deg; } }
+.g-boum__line { height: 7px; border-radius: 4px; background: var(--ink); rotate: -14deg; transform-origin: 100% 50%; animation: tocTrait .5s .42s ease-out both, tocTraitVit .5s 1s linear infinite alternate; }
+@keyframes tocTrait { 0% { scale: 0 1; translate: 60px 0; } 60% { scale: 1.5 1; } 100% { scale: 1; translate: 0 0; } }
+@keyframes tocTraitVit { to { scale: .6 1; translate: 6px 0; } }
+/* Celui qui frappe : il fonce, s'écrase sur le choc, recule et jubile */
+.g-boum__by { left: 44px; top: 164px; rotate: -6deg; animation: tocFonce .62s .16s both; }
+.g-boum__by > span { display: block; transform-origin: 50% 92%; animation: tocJubile .62s .85s ease-in-out infinite; }
+@keyframes tocFonce { 0% { translate: -240px 40px; rotate: -24deg; animation-timing-function: cubic-bezier(.5, 0, .9, .6); } 46% { translate: 46px -14px; rotate: 10deg; scale: 1.12 .94; } 58% { translate: 52px -14px; rotate: 12deg; scale: .86 1.12; animation-timing-function: cubic-bezier(.2, .8, .3, 1); } 100% { translate: 0 0; rotate: -6deg; scale: 1; } }
+@keyframes tocJubile { 0%, 100% { translate: 0 0; scale: 1.06 .93; } 50% { translate: 0 -11px; scale: .96 1.05; } }
+/* Celui qui part : éjecté du nuage en tournoyant, il reste suspendu dans la case */
+.g-boum__hit { left: 262px; top: 104px; rotate: 26deg; animation: tocEjecte .78s .34s cubic-bezier(.15, .75, .3, 1) both; }
+.g-boum__hit > span { display: block; animation: tocFlotte 1.5s 1.1s ease-in-out infinite; }
+@keyframes tocEjecte { 0% { translate: -110px 96px; scale: .2; rotate: -560deg; opacity: 0; } 12% { opacity: 1; } 62% { translate: 16px -20px; scale: 1.22; } 100% { translate: 0 0; scale: 1; rotate: 26deg; opacity: 1; } }
+@keyframes tocFlotte { 0%, 100% { translate: 0 0; rotate: 0deg; } 50% { translate: 4px -9px; rotate: 11deg; } }
 .g-boum__word { left: 20px; top: 5px; font: 400 112px/.9 var(--fx); letter-spacing: .02em; color: #fff; white-space: nowrap; rotate: -7deg; pointer-events: none;
   text-shadow: -4px -4px 0 var(--ink), 4px -4px 0 var(--ink), -4px 4px 0 var(--ink), 4px 4px 0 var(--ink), 0 -4px 0 var(--ink), 0 4px 0 var(--ink), -4px 0 0 var(--ink), 4px 0 0 var(--ink), 8px 10px 0 var(--ink);
   animation: tocSlam .34s .05s cubic-bezier(.3, 1.4, .5, 1) both; }
@@ -661,25 +740,30 @@ html.in-game, html.in-game body { overflow: hidden; height: 100%; min-height: 0;
 .g-boum__mini--a { left: 14px; background: var(--jaune); rotate: 2deg; animation: tocSlam .3s .95s cubic-bezier(.3, 1.4, .5, 1) both; }
 .g-boum__mini--a > i { inset: 0; border-radius: 13px; overflow: hidden; }
 .g-boum__mini--a > i::before { content: ''; position: absolute; right: -50px; bottom: -60px; width: 160px; height: 160px; border-radius: 50%; background: radial-gradient(circle, rgba(22, 19, 31, .24) 2px, rgba(22, 19, 31, 0) 2.6px) 0 0 / 10px 10px; }
-.g-boum__mini--a > .avatar { left: 5px; top: 27px; rotate: -7deg; }
+.g-boum__mini--a > .avatar { left: 5px; top: 27px; rotate: -7deg; transform-origin: 50% 92%; animation: tocJubile .5s 1.3s ease-in-out infinite; }
 .g-boum__say { left: 83px; top: 7px; padding: 6px 10px 3px; border: 3px solid var(--ink); border-radius: 14px; background: #fff; color: var(--ink); box-shadow: 3px 4px 0 var(--ink); font: 400 22px/1 var(--fx); letter-spacing: .04em; white-space: nowrap; rotate: 3deg; }
 .g-boum__say::after { content: ''; position: absolute; left: 10px; bottom: -8px; width: 10px; height: 10px; background: #fff; border-right: 3px solid var(--ink); border-bottom: 3px solid var(--ink); rotate: 45deg; }
 .g-boum__mini--b { left: 204px; background: #f6b25f; rotate: -1.5deg; animation: tocSlam .3s 1.08s cubic-bezier(.3, 1.4, .5, 1) both; }
 .g-boum__pad { left: 19px; top: 73px; width: 128px; height: 44px; padding: 0 10px; border: 3px solid var(--ink); border-radius: 22px; display: flex; align-items: center; justify-content: space-around; }
 .g-boum__pad > i { width: 17px; height: 13px; border: 2px solid var(--ink); border-radius: 50%; }
-.g-boum__mini--b > .avatar { left: 89px; top: 17px; rotate: 15.5deg; animation: tocBoumPof .5s 1.2s cubic-bezier(.3, 1.6, .5, 1) both; }
-.g-boum__pof { left: 9px; top: 7px; font: 400 27px/1 var(--fx); letter-spacing: .04em; color: #fff; text-shadow: var(--stroke-2), 3px 4px 0 var(--ink); rotate: -8.5deg; }
+/* Il retombe : une grande chute, deux rebonds */
+.g-boum__mini--b > .avatar { z-index: 2; left: 89px; top: 17px; rotate: 15.5deg; transform-origin: 50% 92%; animation: tocChute .95s 1.16s both; }
+.g-boum__mini--b > .film { z-index: 1; }
+@keyframes tocChute {
+  0% { translate: 16px -300px; rotate: -300deg; opacity: 0; animation-timing-function: cubic-bezier(.5, 0, .9, .6); } 6% { opacity: 1; }
+  36% { translate: -12px 4px; scale: 1.25 .72; rotate: 8deg; animation-timing-function: cubic-bezier(.2, .7, .4, 1); } 50% { translate: -4px -42px; scale: .95 1.06; rotate: 20deg; animation-timing-function: cubic-bezier(.6, 0, .9, .6); }
+  64% { translate: 4px 3px; scale: 1.14 .84; animation-timing-function: ease-out; } 76% { translate: 2px -11px; scale: 1; animation-timing-function: ease-in; } 88% { translate: 0 1px; scale: 1.05 .95; } 100% { translate: 0 0; scale: 1; rotate: 15.5deg; opacity: 1; }
+}
+.g-boum__pof { left: 9px; top: 7px; font: 400 27px/1 var(--fx); letter-spacing: .04em; color: #fff; text-shadow: var(--stroke-2), 3px 4px 0 var(--ink); rotate: -8.5deg; animation: tocSlam .3s 1.5s cubic-bezier(.3, 1.4, .5, 1) both; }
 /* Trois réactions, d'un toucher */
 .g-boum__react { left: 16px; right: 12px; top: 646px; height: 44px; display: flex; align-items: center; gap: 8px; animation: tocFade .25s 1.2s both; }
 .g-boum__react > span { margin-right: 6px; font: 900 10px/1 var(--text); letter-spacing: .1em; text-transform: uppercase; color: #fff; }
 .g-boum__react > button { height: 44px; padding: 0 13px; border: 3px solid var(--ink); border-radius: 22px; background: #fff; color: var(--ink); box-shadow: 0 4px 0 var(--ink); font: 800 13px/1 var(--text); white-space: nowrap; cursor: pointer; }
 .g-boum__react > button:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
 @keyframes tocBoumBurst { 0% { scale: .2; rotate: -40deg; opacity: 0; } 100% { scale: 1; rotate: 4deg; opacity: 1; } }
-@keyframes tocBoumBy { 0% { translate: -160px 30px; opacity: 0; } 100% { translate: 0 0; opacity: 1; } }
-@keyframes tocBoumHit { 0% { translate: -120px 90px; scale: .5; rotate: -30deg; opacity: 0; } 100% { translate: 0 0; scale: 1; rotate: 26deg; opacity: 1; } }
 @keyframes tocBoumUp { 0% { translate: 0 16px; opacity: 0; } 100% { translate: 0 0; opacity: 1; } }
 @keyframes tocBoumBand { 0% { translate: -420px 0; } 100% { translate: 0 0; } }
-@keyframes tocBoumPof { 0% { translate: 0 -70px; scale: .6; opacity: 0; } 100% { translate: 0 0; scale: 1; opacity: 1; } }
 /* Mouvement réduit : la page s'affiche d'un bloc */
 .g-boum--calm, .g-boum--calm * { animation: none !important; }
 @media (prefers-reduced-motion: reduce) { .g-boum, .g-boum * { animation: none !important; } }
+.g-boum--calm .g-boum__choc { display: none; }

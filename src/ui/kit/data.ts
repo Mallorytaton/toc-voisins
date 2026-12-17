@@ -1,7 +1,8 @@
 // Données visuelles de la maquette : couleurs de joueur, personnages, cartes.
 
 export type ColorName = 'coral' | 'blue' | 'yellow' | 'teal' | 'violet' | 'rose';
-export type CharId = 'tuque' | 'lunettes' | 'couronne' | 'casquette' | 'chignon' | 'bandeau';
+/** Un des six héros d'origine, ou un avatar composé dans l'atelier (sa recette : src/ui/kit/recette.ts). */
+export type CharId = 'tuque' | 'lunettes' | 'couronne' | 'casquette' | 'chignon' | 'bandeau' | `h1-${string}`;
 
 export interface Tint {
   /** Principale */

@@ -8,3 +8,7 @@ playwright-report
 # Cloudflare (fichiers locaux de wrangler)
 notify/.wrangler/
 notify/.dev.vars
+
+# Scènes Blender enregistrées (refaites par les scripts de blender/)
+blender/scenes/
+__pycache__/

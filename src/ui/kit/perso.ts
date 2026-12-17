@@ -1,6 +1,7 @@
-// Les personnages : chaque joueur est une bille avec un visage, un accessoire et des humeurs.
-// Un seul dessin (SVG, repère 120 × 120, bille centrée en 60,66) pour l'accueil, la salle, le plateau et la planche de fin.
-// Trait d'encre épais, aplats et ombre du même ton : la direction BD de l'app.
+// Les personnages : chaque joueur est une bille avec un visage et des humeurs, coiffée et habillée comme il veut.
+// L'avatar est assemblé à partir de pièces modélisées dans Blender (avatar3d.ts) et d'un visage dessiné (visage.ts).
+// Le dessin d'origine (SVG, repère 120 × 120, bille centrée en 60,66) reste ici : il s'affiche tant que les pièces ne sont pas là.
+import { type Assemblage, dessusSvg, poseDe, toiles, visage } from './avatar3d';
 import { AV_COL, type CharId, type ColorName } from './data';
 
 /** Humeurs d'une bille : elle réagit à la partie (visée, renvoyée, victorieuse…). */
@@ -85,6 +86,8 @@ function accessoire(char: CharId, d: string): string {
     case 'bandeau':
       return `<path d="M17 52 Q40 35 60 35 Q80 35 103 52 L101 40 Q80 24 60 24 Q40 24 19 40 Z" fill="#fff7ea" ${s} stroke-width="4"/>`
         + `<path d="M100 40 L116 30 L112 46 Z M101 46 L118 52 L106 60 Z" fill="#fff7ea" ${s} stroke-width="3.5"/><circle cx="101" cy="45" r="5" fill="#fff7ea" ${s} stroke-width="3.5"/>`;
+    default: // avatar de l'atelier : la bille nue, en attendant ses pièces
+      return '';
   }
 }
 
@@ -123,20 +126,71 @@ export function persoSvg(char: CharId, color: ColorName, humeur: Humeur = 'conte
     + '</svg>';
 }
 
+type Options = { flip?: boolean; ombre?: boolean };
+/** À partir de cette taille, le perso a ses pieds et ses mains ; en dessous, sa tête suffit (elle reste lisible). */
+const ENTIER = 70;
+
+/** Pose (ou met à jour) les couches d'un avatar : le fond, le visage, le devant, et ce qui vole par-dessus (gouttes, étoiles). */
+function habiller(el: HTMLElement, char: CharId, color: ColorName, humeur: Humeur, o: Options) {
+  const taille = parseFloat(el.style.width) || 64, pose = taille >= ENTIER ? poseDe(humeur) : '', qui = `${char}|${color}|${pose}`;
+  el.dataset.qui = qui;
+  // Le cadre des pièces déborde du perso d'un tiers : les chapeaux et les oreilles ont la place de dépasser.
+  const cote = Math.min(720, Math.round(((taille * 160) / 120) * Math.min(3, window.devicePixelRatio || 1) * 1.15));
+  const monter = (a: Assemblage) => {
+    let p = el.querySelector<HTMLElement>(':scope > .p3d');
+    if (!p) {
+      p = document.createElement('span');
+      p.className = 'p3d';
+      p.style.setProperty('--cl', (-Math.random() * 5).toFixed(2) + 's');
+      p.append(document.createElement('canvas'), document.createElement('span'), document.createElement('canvas'), document.createElement('span'));
+      el.replaceChildren(p);
+      el.classList.add('perso--3d');
+    }
+    p.classList.toggle('p3d--flip', !!o.flip);
+    p.classList.toggle('p3d--ombre', !!o.ombre);
+    const [fond, vis, devant, dessus] = [...p.children] as [HTMLCanvasElement, HTMLElement, HTMLCanvasElement, HTMLElement];
+    if (p.dataset.qui !== qui) {
+      p.dataset.qui = qui;
+      for (const [c, src] of [[fond, a.fond], [devant, a.devant]] as const) {
+        c.width = c.height = Math.min(cote, src.width);
+        const x = c.getContext('2d');
+        if (!x) return;
+        x.imageSmoothingQuality = 'high';
+        x.drawImage(src, 0, 0, c.width, c.height);
+      }
+    }
+    vis.innerHTML = visage(char, color, humeur);
+    dessus.innerHTML = dessusSvg(humeur);
+  };
+  const { pret, bientot } = toiles(char, color, pose, cote);
+  if (pret) return monter(pret);
+  // Ses pièces arrivent : en attendant, le dessin d'origine (ou l'avatar d'avant, s'il change seulement d'humeur).
+  if (!el.querySelector(':scope > .p3d')) el.innerHTML = persoSvg(char, color, humeur, o);
+  void bientot.then((a) => { if (a && el.dataset.qui === qui && el.dataset.humeur === humeur) monter(a); });
+}
+
 /** Un personnage prêt à poser dans la page, de `size` pixels de côté. */
-export function perso(char: CharId, color: ColorName, size = 64, humeur: Humeur = 'content', o: { flip?: boolean; ombre?: boolean } = {}): HTMLElement {
+export function perso(char: CharId, color: ColorName, size = 64, humeur: Humeur = 'content', o: Options = {}): HTMLElement {
   const el = document.createElement('span');
   el.className = 'perso';
   el.setAttribute('aria-hidden', 'true');
   el.style.width = el.style.height = size + 'px';
   el.dataset.humeur = humeur;
-  el.innerHTML = persoSvg(char, color, humeur, o);
+  habiller(el, char, color, humeur, o);
   return el;
 }
 
 /** Change l'humeur d'un personnage déjà posé (même perso, même couleur). */
-export function setHumeur(el: HTMLElement, char: CharId, color: ColorName, humeur: Humeur, o: { flip?: boolean; ombre?: boolean } = {}) {
+export function setHumeur(el: HTMLElement, char: CharId, color: ColorName, humeur: Humeur, o: Options = {}) {
   if (el.dataset.humeur === humeur) return;
   el.dataset.humeur = humeur;
-  el.innerHTML = persoSvg(char, color, humeur, o);
+  habiller(el, char, color, humeur, o);
+}
+
+/** Le regard d'un perso : dx, dy de -1 à 1 (0, 0 : droit devant). */
+export function regarder(el: HTMLElement, dx: number, dy: number) {
+  const p = el.querySelector<HTMLElement>(':scope > .p3d');
+  if (!p) return;
+  p.style.setProperty('--rx', (Math.max(-1, Math.min(1, dx)) * (p.classList.contains('p3d--flip') ? -3 : 3)).toFixed(1) + 'px');
+  p.style.setProperty('--ry', (Math.max(-1, Math.min(1, dy)) * 3).toFixed(1) + 'px');
 }

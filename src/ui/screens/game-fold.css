@@ -338,6 +338,8 @@
 .pb__tag { left: 24px; top: 26px; padding: 7px 12px 6px; border: 3px solid var(--ink); border-radius: 6px; background: #fff; box-shadow: 3px 4px 0 var(--ink); font: 900 12px/1 var(--text); letter-spacing: .09em; text-transform: uppercase; white-space: nowrap; rotate: -2deg; }
 .pb__cap { left: 24px; top: 66px; max-width: 300px; padding: 9px 13px 8px; border: 3px solid var(--ink); border-radius: 6px; background: var(--jaune); box-shadow: 4px 5px 0 var(--ink); font: 800 15px/1.25 var(--text); rotate: -1deg; animation: tocBoumUp .3s .3s ease-out both; }
 .pb__cap > small { display: block; margin-top: 4px; font: 700 12.5px/1.25 var(--text); }
+.pb__in > .mot3d--boum { position: absolute; z-index: 3; left: 34px; top: 226px; width: 640px; filter: drop-shadow(8px 12px 0 var(--ink)); }
+.pb__in > .film { z-index: 1; }
 .pb__word { left: 0; top: 262px; width: 752px; text-align: center; font: italic 400 232px/1 var(--fx); letter-spacing: .01em; color: #fff; white-space: nowrap; rotate: -7deg; pointer-events: none;
   text-shadow: -6px -6px 0 var(--ink), 6px -6px 0 var(--ink), -6px 6px 0 var(--ink), 6px 6px 0 var(--ink), 0 -6px 0 var(--ink), 0 6px 0 var(--ink), -6px 0 0 var(--ink), 6px 0 0 var(--ink), 13px 15px 0 var(--ink);
   animation: tocSlam .34s .05s cubic-bezier(.3, 1.4, .5, 1) both; }

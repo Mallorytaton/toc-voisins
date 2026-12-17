@@ -173,6 +173,22 @@
 .bille--lave { background: radial-gradient(circle at 31% 27%, #fff 0 10%, rgba(255, 255, 255, 0) 11%), radial-gradient(circle at 68% 62%, #ffcf1f 0 15%, rgba(255, 255, 255, 0) 16%), radial-gradient(circle at 34% 72%, #ff8a1f 0 12%, rgba(255, 255, 255, 0) 13%), radial-gradient(circle at 64% 26%, #ff8a1f 0 9%, rgba(255, 255, 255, 0) 10%), radial-gradient(circle at 40% 36%, var(--c) 0 58%, var(--d) 59% 100%); }
 .bille--or { background: var(--shine), radial-gradient(circle at 70% 26%, #fff 0 6%, rgba(255, 255, 255, 0) 7%), radial-gradient(circle at 40% 36%, var(--c) 0 58%, var(--d) 59% 100%); box-shadow: 0 0 0 calc(var(--s) * .09px) #ffcf1f, 0 0 0 calc(var(--s) * .17px) var(--ink), calc(var(--s) * .06px) calc(var(--s) * .2px) 0 rgba(22, 19, 31, .3); }
 .bille--galaxie { background: radial-gradient(circle at 31% 27%, #fff 0 9%, rgba(255, 255, 255, 0) 10%), radial-gradient(circle at 72% 30%, #fff 0 4%, rgba(255, 255, 255, 0) 5%), radial-gradient(circle at 58% 74%, #fff 0 3.5%, rgba(255, 255, 255, 0) 4.5%), linear-gradient(-28deg, rgba(255, 255, 255, 0) 0 45%, rgba(255, 255, 255, .75) 46% 54%, rgba(255, 255, 255, 0) 55%), radial-gradient(circle at 40% 36%, var(--c) 0 58%, color-mix(in srgb, var(--d) 50%, #1b1440) 59% 100%); }
+/* Billes en volume : le motif qui tourne quand la bille roule, et la lumière du verre (images de Blender, src/ui/rendus.ts) */
+.bille__motif, .bille__lum { position: absolute; inset: 0; border-radius: 50%; display: none; pointer-events: none; }
+.bille__motif { background-size: 600% 400%; }
+/* Au kiosque, elle roule sur place pour montrer son motif */
+.bille__motif--tourne { animation: filmX .5s steps(6, jump-none) infinite, filmY 2s steps(4, jump-none) infinite; }
+@media (prefers-reduced-motion: reduce) { .bille__motif--tourne { animation: none; } }
+.bille__lum { inset: -.5px; background-size: 100% 100%; }
+.bille--3d { position: relative; background: var(--c); }
+.bille--3d > .bille__motif, .bille--3d > .bille__lum { display: block; }
+/* Une planche animée qui tourne en boucle */
+.film { position: absolute; display: block; background-repeat: no-repeat; pointer-events: none; }
+@keyframes filmX { from { background-position-x: 0%; } to { background-position-x: 100%; } }
+@keyframes filmY { from { background-position-y: 0%; } to { background-position-y: 100%; } }
+/* Un mot en volume, lettre par lettre */
+.mot3d { position: relative; }
+.mot3d > i { position: absolute; background: center / 100% 100% no-repeat; }
 .bille--sel { animation: tocBob .8s ease-in-out infinite; box-shadow: 0 0 0 3px var(--jaune), 0 0 0 5.5px var(--ink); }
 .bille--target { box-shadow: 0 0 0 3px #fff, 0 0 0 5.5px var(--rouge), 0 0 0 8px var(--ink); }
 .bille--land { animation: tocSquash .42s ease-out; }
@@ -180,6 +196,23 @@
 /* ---- Personnage (une bille avec un visage) ---- */
 .perso { display: inline-block; flex: none; line-height: 0; }
 .perso > svg { width: 100%; height: 100%; display: block; }
+/* L'avatar : deux images de Blender et le visage entre les deux, dans un cadre plus grand que la bille (chapeaux, oreilles, mains) */
+:where(.perso) { position: relative; }
+.p3d { position: absolute; left: -16.667%; top: -16.667%; width: 133.333%; height: 133.333%; display: block; pointer-events: none; }
+.p3d > * { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.p3d svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.p3d--flip { transform: scaleX(-1); }
+.p3d--ombre::before { content: ''; position: absolute; left: 25%; bottom: 8%; width: 52%; height: 7%; border-radius: 50%; background: var(--ink); opacity: .24; }
+/* Il cligne des yeux, et son regard suit la partie (--rx, --ry posés par regarder) */
+.yx { transform-box: view-box; transform-origin: 80px 87px; animation: tocCligne 5.2s var(--cl, 0s) infinite; }
+.rg { translate: var(--rx, 0) var(--ry, 0); transition: translate .22s cubic-bezier(.3, .9, .4, 1); }
+.vertige { transform-box: view-box; transform-origin: 82px 34px; animation: tocVertige 1.1s linear infinite; }
+@keyframes tocCligne { 0%, 43%, 47%, 95.5%, 100% { transform: scaleY(1); } 45%, 97.5% { transform: scaleY(.05); } }
+/* La goutte de sueur glisse le long de la tempe */
+.goutte { animation: tocGoutte .9s ease-in infinite; }
+@keyframes tocGoutte { 0% { translate: 0 -5px; opacity: 0; } 25% { opacity: 1; } 80% { opacity: 1; } 100% { translate: 3px 12px; opacity: 0; } }
+@keyframes tocVertige { 0%, 100% { transform: rotate(-9deg) translateX(-3px); } 50% { transform: rotate(9deg) translateX(3px); } }
+@media (prefers-reduced-motion: reduce) { .yx, .vertige, .goutte { animation: none; } }
 .avatar { position: relative; flex: none; }
 .avatar-ring { position: relative; flex: none; line-height: 0; }
 

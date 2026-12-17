@@ -13,6 +13,7 @@ import { DEMO, DEMO_FRIENDS, DEMO_LEAGUE, DEMO_RANKS, DEMO_UID, type Friend } fr
 import { type CharId, type ColorName, TEAM_BG, TEAM_INK, TEAM_NAMES } from '../kit/data';
 import { deNom, h, toast } from '../dom';
 import { ICONS, avatar, bille, billeSkin, button, icon, tabbar } from '../kit/kit';
+import { bille3d } from '../rendus';
 import { mascot } from '../mascot';
 import { ROUTES, go } from '../nav';
 import { confirmSheet } from '../confirm';
@@ -222,6 +223,8 @@ export function homeScreen(o: { wide?: boolean } = {}): { el: HTMLElement; clean
         ...s.score.map((w, t) => h('div', { style: { background: TEAM_BG[t], color: TEAM_INK[t], flexDirection: t === half - 1 && half === 2 ? 'row-reverse' : 'row' } }, h('span', null, TEAM_NAMES[t]), h('b', null, w)))) : null,
       // Toi, en grand : c'est toi le héros de l'épisode. Ton partenaire passe la tête en bas à droite.
       h('span', { class: 'une-hero__star' }, avatar(p.char, p.color, 196, 'malin', { flip: true, ombre: true })),
+      // Le pinceau : l'atelier, pour composer son avatar.
+      h('button', { class: 'une-hero__atelier' + (s.score || s.title.length > 12 ? ' une-hero__atelier--mini' : ''), type: 'button', 'aria-label': 'Composer mon avatar', onclick: () => go(ROUTES.atelier) }, icon(ICONS.edit, 17, 3), s.score || s.title.length > 12 ? null : 'Mon avatar'),
       s.partner ? h('span', { class: 'une-hero__partner' }, avatar(s.partner.char, s.partner.color, 96, 'joie', { flip: true })) : null,
       h('span', { class: 'une-hero__chip' + (s.score ? '' : ' une-hero__chip--haut') }, s.chip),
       h('button', { class: 'une-hero__cta' + (s.score ? '' : ' une-hero__cta--haut'), type: 'button', onclick: s.go }, s.cta),
@@ -390,7 +393,7 @@ export function homeScreen(o: { wide?: boolean } = {}): { el: HTMLElement; clean
     const novelty = SHOP.filter((x) => x.kind === 'bille' && !owns(x.id)).sort((a, b) => b.price - a.price)[0];
     kiosque.hidden = !novelty;
     if (novelty) kiosque.append(
-      h('span', { class: 'une2__kiosque-b' }, billeSkin(bille(p.color, { size: 62 }), novelty.id)),
+      h('span', { class: 'une2__kiosque-b' }, bille3d(billeSkin(bille(p.color, { size: 62 }), novelty.id), novelty.id, true)),
       h('div', null, h('span', { class: 'tag tag--dark' }, 'Nouveau au kiosque'), h('b', null, `Bille ${novelty.name}`), h('span', { class: 'une2__prix' }, h('i'), fmt(novelty.price))),
       h('button', { class: 'livre__btn livre__btn--turq', type: 'button', onclick: () => go('/boutique') }, 'Essayer'));
 

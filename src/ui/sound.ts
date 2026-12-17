@@ -201,8 +201,8 @@ export function sfx(s: Sfx, n = 0) {
       break;
     case 'roule': // la bille renvoyée retombe dans sa réserve et rebondit
       wood(330, 0.22, 0.12, { rev: 0.35, click: 0.08 });
-      wood(300, 0.1, 0.08, { at: 0.13, rev: 0.35, click: 0.04 });
-      wood(290, 0.05, 0.06, { at: 0.22, click: 0.02 });
+      wood(300, 0.1, 0.08, { at: 0.2, rev: 0.35, click: 0.04 });
+      wood(290, 0.05, 0.06, { at: 0.33, click: 0.02 });
       break;
     case 'moment': // un moment fort (vengeance, doublé…) : deux accords qui claquent
       [[0, 7, 12], [5, 12, 17]].forEach((ch, k) => ch.forEach((d) => {

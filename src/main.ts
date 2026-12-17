@@ -26,6 +26,7 @@ import './ui/screens/game.css';
 import './ui/screens/game-fold.css';
 import './ui/album/album.css';
 import { homeScreen, savedMode } from './ui/screens/home';
+import { atelierScreen } from './ui/screens/atelier';
 import { albumsScreen, leagueScreen, newLeagueScreen } from './ui/screens/league';
 import { onboardScreen, pickScreen, splashScreen } from './ui/screens/intro';
 import { roomScreen } from './ui/screens/room';
@@ -35,6 +36,7 @@ import { maybeOfferPush } from './ui/push-offer';
 import { refreshPush } from './net/push';
 import { setBadge } from './net/badge';
 import { watchMyGames } from './net/slow';
+import { prechargerPartie } from './ui/rendus';
 import { unlockAudio } from './ui/sound';
 import { DEFAULT_VARIANTS } from './engine';
 import { mascot } from './ui/mascot';
@@ -43,6 +45,8 @@ import { shopScreen } from './ui/screens/shop';
 import { tableScreen } from './ui/screens/table';
 
 registerSW({ immediate: true });
+// Les rendus de la partie arrivent en arrière-plan, une fois l'accueil affiché.
+setTimeout(prechargerPartie, 1500);
 // Son : l'iPhone ne le (re)lance que pendant un vrai toucher (fin du toucher, clic), d'où plusieurs écoutes.
 for (const ev of ['pointerdown', 'touchend', 'click']) document.addEventListener(ev, unlockAudio, { passive: true, capture: true });
 lockPortrait();
@@ -206,6 +210,7 @@ function router() {
   const tb = /^\/table\/(\d{4})$/.exec(path);
   if (tb) return setView(tableScreen(tb[1]));
   if (path === ROUTES.pick) return setView(pickScreen());
+  if (path === ROUTES.atelier) return setView(atelierScreen());
   // Sans perso, on commence par l'accueil du jeu ; la salle, le tournoi ou l'ami du lien attendent la fin de l'inscription.
   if (!hasProfile) {
     if (/^\/(salle\/\d{4}|tournoi\/\d{4}|amis\?ajout=)/.test(location.hash.slice(1))) rememberLink(location.hash.slice(1));

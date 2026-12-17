@@ -12,13 +12,15 @@ import {
 import { type Fx, playFx } from '../board/fx';
 import { FLAT, SEATED, type Tilt, armOf, geom, pawnXY, planeShift, projector, seatedAvs, shiftCss, tilted, trackIndex } from '../board/geom';
 import { paintedGeom } from '../board/painted';
+import { anime, bille3d, charger, chargerMot, film, fondImage, mot3d, motPret, rouler } from '../rendus';
 import { askRelief, relief, reliefAvailable, reliefOn, setReliefPref } from '../board/relief';
 import { criOf, lookOf } from '../../app/shop';
 import { deNom, h, toast as pageToast } from '../dom';
 import { COL, EMOTES, SEAT_COLORS, TEAM_BG, TEAM_INK, TEAM_NAMES, cardLook } from '../kit/data';
 import { ICONS, avatar, bille, billeSkin, button, cardBack, icon, pauseButton, playingCard, segmented, suitIcon } from '../kit/kit';
-import { type Humeur, setHumeur } from '../kit/perso';
+import { type Humeur, regarder, setHumeur } from '../kit/perso';
 import { boomFx } from '../board/boom';
+import { etincelles } from '../board/etincelles';
 import { openRulesSheet } from './rules';
 import { music, musicTension, sfx, soundSettings } from '../sound';
 import { type Haptic, canTick, haptic, tickUnder } from '../haptics';
@@ -337,15 +339,27 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     board.classList.add('board--painted');
     plane.append(h('div', { class: 'board__photo', style: { backgroundImage: `url(${import.meta.env.BASE_URL}plateaux/peint.jpg)`, transform: `rotate(${pg.turn}deg)` } }));
   }
-  const rpads: HTMLElement[] = [];
+  // Le plateau sculpté dans Blender (blender/plateau.py) : une image posée sur le plan, transparente là où la couleur des
+  // joueurs doit apparaître. Le dessin d'origine reste dessous : il s'affiche si l'image manque.
+  const rendu = pg ? null : h('div', { class: 'board__rendu', 'aria-hidden': 'true' });
+  const poserRendu = async () => {
+    if (!rendu) return;
+    const nom = `plateau${N}-${tiltFor().deg ? 'assis' : 'dessus'}`;
+    if (!(await charger(nom)) || disposed) return;
+    rendu.style.backgroundImage = fondImage(nom);
+    board.classList.add('board--rendu');
+  };
+  const rpads: HTMLElement[] = [], lpads: HTMLElement[] = [];
   flat.arms.forEach((am, arm) => {
     const s = (arm - armOf(N, me, 0) + N) % N; // place assise sur ce bras
     const c = tint(s);
     const pad = (b: typeof am.rpad) =>
       h('div', { class: 'pad', style: { left: b.x, top: b.y, width: b.w, height: b.h, borderRadius: b.r, background: c.c, transform: `rotate(${b.rot}deg)` } });
     const rp = pad(am.rpad);
+    const lp = pad(am.lpad);
     rpads[s] = rp;
-    plane.append(rp, pad(am.lpad));
+    lpads[s] = lp;
+    plane.append(rp, lp);
   });
   /** Un trou du plateau. kind : départ (blanc, cerclé de la couleur du joueur), maison ou réserve (à sa couleur). */
   const hole = (x: number, y: number, z: number, kind = '', c?: { c: string; d: string; l: string }) =>
@@ -361,6 +375,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     flat.res[arm].forEach(([x, y]) => plane.append(hole(x, y, Z.rs, 'res', c)));
   });
   // Les ombres des billes, à plat sur le bois : elles restent au sol quand la bille se soulève ou s'envole.
+  if (rendu) plane.append(rendu);
   const shadeLayer = h('div', { class: 'board__shades', 'aria-hidden': 'true' });
   // Sur le bois : la défausse (une carte à plat) et l'ombre de la pioche. La pioche elle-même est un paquet en volume.
   const pileOf = (...kids: HTMLElement[]) => h('div', { class: 'pile', style: { transform: `scale(${N === 4 ? (pg ? 1 : 0.88) : 0.72})` } }, ...kids);
@@ -376,14 +391,20 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     ...Array.from({ length: 10 }, (_, k) => h('i', { style: { '--j': SLAB - 2 * k } })));
   // Les marques posées à plat (trajets, arrivées) suivent le plan par une seule déformation, depuis le coin du cadre.
   pathLayer.style.transformOrigin = ghostLayer.style.transformOrigin = '0 0';
+  // Deux calques d'effets (src/ui/board/etincelles.ts) : `sol`, sous les billes (traînées, poussière, ondes sur le bois),
+  // et `eclats`, au-dessus de tout (explosion, étoiles, confettis).
+  const aplati = () => (tiltFor().deg ? 0.72 : 1);
+  const sol = etincelles(360, 360, 40, aplati), eclats = etincelles(360, 360, 110, aplati);
+  fxBoard.append(eclats.el);
   // Tout le plateau passe dans une « caméra » : pendant le partage du 7, elle se rapproche des arrivées.
-  const cam = h('div', { class: 'board__cam' }, slab, plane, deck, pathLayer, ghostLayer, pawnLayer, avLayer, fxBoard);
+  const cam = h('div', { class: 'board__cam' }, slab, plane, deck, pathLayer, ghostLayer, sol.el, pawnLayer, avLayer, fxBoard);
   board.append(cam);
   stage.append(board, bubbleLayer);
   const applyTilt = () => {
     const t = tiltFor();
     plane.style.transform = proj.css;
     board.classList.toggle('board--flat', !t.deg);
+    void poserRendu();
     // Hors de la vue de la maquette (vue de dessus, plateau peint), le récitatif de la manche remonte au-dessus de la case :
     // les persos y sont dans les coins du plateau, et leurs étiquettes passent juste dessous.
     root.classList.toggle('game--coins', !t.deg || !!pg);
@@ -485,12 +506,12 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
   /** Ce que porte un joueur (boutique) : soi-même d'après son profil, les autres d'après la salle. */
   const lookOfSeat = (s: number) => (s === me && !watching ? draftProfile().look : src.players[s]?.look);
   /** Une bille : son élément, son ombre sur le bois, sa position à l'écran (regard droit devant) et dans le plan du plateau. */
-  type PawnEl = { outer: HTMLElement; inner: HTMLElement; shade: HTMLElement; y: number; fx: number; fy: number };
+  type PawnEl = { outer: HTMLElement; inner: HTMLElement; shade: HTMLElement; y: number; fx: number; fy: number; vol?: boolean; tours?: number };
   const pawnEls = new Map<string, PawnEl>();
   const xy = (s: number, i: number, p: number) => pawnXY(g, me, s, i, p);
   for (let s = 0; s < N; s++)
     for (let i = 0; i < 4; i++) {
-      const inner = billeSkin(bille(SEAT_COLORS[N][s], { size: Z.ps }), lookOfSeat(s)?.bille);
+      const inner = bille3d(billeSkin(bille(SEAT_COLORS[N][s], { size: Z.ps }), lookOfSeat(s)?.bille), lookOfSeat(s)?.bille);
       const outer = tickUnder(h('div', { class: 'pawn', style: { width: Z.ps, height: Z.ps } }, inner));
       outer.addEventListener('click', () => onPawn({ s, i }));
       const shade = h('i', { class: 'pawn-shade' });
@@ -504,6 +525,8 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
   const leanTilt = (): Tilt => { const t = tiltFor(); return { ...t, deg: t.deg + lean[1] * LOOK_PITCH, yaw: lean[0] * LOOK_YAW }; };
   /** Décale une bille de sa place de repos à sa place vue avec le regard en cours (elle reste debout, face à nous). */
   const leanPawn = (e: PawnEl, live: ReturnType<typeof projector> | null) => {
+    // En plein vol, la bille suit déjà le regard image par image (porter).
+    if (e.vol) return;
     if (!live) { e.outer.style.transform = ''; return; }
     // On suit le milieu de la bille, un peu au-dessus du bois : debout sur son trou, elle bouge un rien plus que son ombre.
     const h0 = Z.ps * 0.9, [x0, y0, s0] = proj.at(e.fx, e.fy, h0), [x1, y1, s1] = live.at(e.fx, e.fy, h0);
@@ -513,6 +536,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
   const place = (s: number, i: number, p: number, dur = 0, lift = 0, extraZ = 0) => {
     const e = pawnEls.get(`${s}.${i}`)!;
     const [x, y] = xy(s, i, p);
+    if (e.vol) { e.vol = false; e.inner.style.transform = e.shade.style.opacity = e.shade.style.scale = ''; }
     e.y = y;
     [e.fx, e.fy] = pawnXY(flat, me, s, i, p);
     // Son ombre, à plat sur le bois, du côté opposé à la lumière : elle suit la bille au sol, pas son soulèvement.
@@ -531,7 +555,52 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     e.outer.style.translate = lift ? `0 ${-lift}px` : '0 0';
     e.outer.style.zIndex = String(Math.round(y) + extraZ);
   };
-  const unlift = (s: number, i: number) => { pawnEls.get(`${s}.${i}`)!.outer.style.translate = '0 0'; };
+  /** Les persos suivent des yeux la bille qui bouge (x, y à l'écran), puis regardent de nouveau devant eux. */
+  let regardAt = 0, regardFin = 0;
+  const suivre = (x: number, y: number) => {
+    const t = performance.now();
+    if (t - regardAt < 90) return;
+    regardAt = t;
+    for (let s = 0; s < N; s++) {
+      const [ax, ay] = g.avs[armOf(N, me, s)], l = Math.hypot(x - ax, y - ay) || 1;
+      regarder(avEls[s].face, (x - ax) / l, (y - ay) / l);
+    }
+    clearTimeout(regardFin);
+    regardFin = window.setTimeout(() => { if (!disposed) avEls.forEach((e) => regarder(e.face, 0, 0)); }, 900);
+  };
+  /**
+   * Une bille en plein mouvement : (x, y) dans le plan du plateau, z au-dessus du bois. Sa taille, sa place et son ombre
+   * sortent de la même perspective que le plateau. e : étirée (positif) ou écrasée (négatif) dans la direction `a` (radians).
+   */
+  const porter = (s: number, i: number, x: number, y: number, z: number, o: { e?: number; a?: number; gros?: number } = {}): [number, number, number] => {
+    const b = pawnEls.get(`${s}.${i}`)!, [sx, sy, k] = projector(leanTilt()).at(x, y, z), st = b.outer.style;
+    const t = k * pawnBoost() * (o.gros ?? 1), d = Z.ps * pawnBoost();
+    b.vol = true;
+    suivre(sx, sy);
+    st.transition = 'none';
+    st.transform = '';
+    st.translate = '0 0';
+    st.left = (sx - Z.ps / 2).toFixed(2) + 'px';
+    st.top = (sy - Z.ps * 0.62).toFixed(2) + 'px';
+    st.scale = t.toFixed(3);
+    st.zIndex = String(Math.round(proj.at(x, y)[1]) + 500);
+    const q = o.e ?? 0, a = o.a ?? Math.PI / 2;
+    b.inner.style.transform = q ? `rotate(${a.toFixed(3)}rad) scale(${(1 + q).toFixed(3)},${(1 - q * 0.75).toFixed(3)}) rotate(${(-a).toFixed(3)}rad)` : '';
+    // L'ombre reste au sol : plus la bille monte, plus elle s'éloigne de la lumière, rétrécit et pâlit.
+    const sh = b.shade.style;
+    sh.transition = 'none';
+    sh.left = r1(x + d * 0.36 + z * 0.5 - (d * 0.95) / 2) + 'px';
+    sh.top = r1(y + d * 0.3 + z * 0.42 - (d * (tiltFor().deg ? 0.66 : 0.86)) / 2) + 'px';
+    sh.opacity = Math.max(0.3, 1 - z / 150).toFixed(2);
+    sh.scale = (1 - Math.min(0.4, z / 260)).toFixed(3);
+    return [sx, sy - Z.ps * 0.12, (Z.ps / 2) * t];
+  };
+  /** Fait tourner la bille de la distance parcourue, dans le sens de sa marche à l'écran. */
+  const tourner = (s: number, i: number, dist: number, angle: number) => {
+    const b = pawnEls.get(`${s}.${i}`)!;
+    b.tours = (b.tours ?? 0) + dist / (Math.PI * Z.ps * pawnBoost() * 1.25);
+    rouler(b.inner, b.tours, angle);
+  };
   const syncPawns = (st: GameState) => st.pawns.forEach((row, s) => row.forEach((pw, i) => place(s, i, pw.p)));
 
   // ---------- Persos ----------
@@ -1894,6 +1963,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
   };
 
   // ---------- Rendu ----------
+  let homesBefore: number[] = [];
   const renderTop = () => {
     roundEl.textContent = `Manche ${Math.floor(view.dealNo / 3) + 1} · Donne ${(view.dealNo % 3) + 1}`;
     roundEl.setAttribute('aria-label', `${roundEl.textContent} : voir les derniers coups`);
@@ -1907,9 +1977,11 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     const teams = [myTeam, ...Array.from({ length: N / 2 }, (_, t) => t).filter((t) => t !== myTeam)];
     // Une case par équipe, à sa couleur : son nom et ses billes rentrées (la tienne d'abord, le nom vers l'extérieur).
     const homes = teams.map((t) => [t, t + N / 2].reduce((a, s) => a + view.pawns[s].filter((pw) => inHome(N, pw.p)).length, 0));
+    const plus = homes.map((n, k) => homesBefore.length > 0 && n > (homesBefore[k] ?? 0));
+    homesBefore = homes;
     scoreEl.setAttribute('aria-label', 'Billes rentrées : ' + teams.map((t, k) => `${TEAM_NAMES[t]} ${homes[k]}`).join(', '));
     scoreEl.replaceChildren(...teams.map((t, k) => h('div', { class: k ? 'g-score__rev' : undefined, style: { background: TEAM_BG[t], color: TEAM_INK[t] } },
-      h('span', null, TEAM_NAMES[t]), h('b', null, homes[k]))));
+      h('span', null, TEAM_NAMES[t]), h('b', { class: plus[k] ? 'g-score__plus' : undefined }, homes[k]))));
   };
 
   /** Le joueur qui jouera après le joueur actif (le suivant qui a encore des cartes), ou -1. */
@@ -1996,6 +2068,34 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     discard.replaceChildren(...(c.k === 'X' ? [suit] : [h('b', { style: { color: col } }, c.r), suit]));
   };
 
+  /** Quand part la carte n° i du joueur servi en `rang`-ième : on distribue tour par tour, en un peu moins d'une seconde. */
+  const dealDelay = (i: number, rang: number, n: number) => ((i * N + rang) / (n * N)) * 820;
+  /** La donne des autres : leurs cartes filent du paquet vers eux, l'une après l'autre. */
+  const distribuer = (st: GameState) => {
+    if (calm() || fold === 'tent') return;
+    deck.classList.remove('board__deck--donne');
+    void deck.offsetWidth;
+    deck.classList.add('board__deck--donne');
+    const [x0, y0] = proj.at(146, 180, 8);
+    for (let k = 1; k <= N; k++) {
+      const s = (me + k) % N, n = st.hands[s]?.length ?? 0;
+      if (s === me && !watching) continue;
+      const [x1, y1] = g.avs[armOf(N, me, s)];
+      for (let i = 0; i < n; i++) {
+        const c = h('div', { class: 'g-vole', 'aria-hidden': 'true' }, cardBack());
+        fxScreen.append(c);
+        const tour = (Math.random() - 0.5) * 60, a = c.animate([
+          { transform: `translate(${BOARD_X + x0}px,${BOARD_Y + y0}px) scale(.62) rotate(-7deg)`, opacity: 1 },
+          { transform: `translate(${BOARD_X + (x0 + x1) / 2}px,${BOARD_Y + (y0 + y1) / 2 - 34}px) scale(.74) rotate(${190 + tour}deg)`, opacity: 1, offset: 0.5 },
+          { transform: `translate(${BOARD_X + x1}px,${BOARD_Y + y1}px) scale(.34) rotate(${360 + tour}deg)`, opacity: 1, offset: 0.94 },
+          { transform: `translate(${BOARD_X + x1}px,${BOARD_Y + y1}px) scale(.2) rotate(${360 + tour}deg)`, opacity: 0 },
+        ], { duration: 380, delay: dealDelay(i, k - 1, n), easing: 'cubic-bezier(.3,.1,.3,1)', fill: 'both' });
+        a.onfinish = () => c.remove();
+        setTimeout(() => c.remove(), 1700);
+        if (!watching || s !== me) setTimeout(() => avEls[s].face.animate?.([{ transform: 'none' }, { transform: 'translateY(3px) scale(1.12,.88)', offset: 0.35 }, { transform: 'translateY(-3px) scale(.95,1.07)', offset: 0.65 }, { transform: 'none' }], { duration: 260 }), dealDelay(i, k - 1, n) + 350);
+      }
+    }
+  };
   const renderHand = () => {
     const cards = myHand();
     const n = cards.length;
@@ -2060,7 +2160,11 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
       if (ls && ls.ranks().includes(rankOf(card))) el.classList.add('pcard--coach');
       if (dealing) {
         el.classList.add('pcard--deal');
-        el.style.animationDelay = (i * 0.1).toFixed(2) + 's';
+        // Chaque carte part du paquet, au centre du plateau, à son tour dans la donne, et se retourne en arrivant.
+        const [dx, dy] = fold ? [-30, -380] : [BOARD_X + 148 - (parseFloat(el.style.left) + CARD_W / 2), BOARD_Y + 178 - (538 + parseFloat(el.style.top) + 71)];
+        el.style.setProperty('--dx', r1(dx) + 'px');
+        el.style.setProperty('--dy', r1(dy) + 'px');
+        el.style.setProperty('--dt', Math.round(dealDelay(i, N - 1, n)) + 'ms');
       }
       return el;
     }));
@@ -2438,13 +2542,16 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     const page = h('div', { class: 'g-boum' + (calm() ? ' g-boum--calm' : ''), onclick: () => done() },
       h('i', { class: 'g-boum__dots' }),
       h('div', { class: 'g-boum__case' }, h('i'), h('i')),
+      h('i', { class: 'g-boum__choc' }),
       h('div', { class: 'g-boum__burst' },
         layer('auto', 'var(--ink)', big, { left: '8px', top: '10px', width: '100%', height: '100%' }),
         layer('-5px', 'var(--ink)', big), layer('0', 'var(--jaune)', big), layer('62px', 'var(--ink)', small), layer('66px', '#fff', small)),
       ...[[6, 226, 46], [0, 254, 58], [12, 284, 40]].map(([left, top, width]) => h('i', { class: 'g-boum__line', style: { left, top, width } })),
-      h('span', { class: 'g-boum__by' }, face(by, 152, oops ? 'panique' : 'malin')),
-      h('span', { class: 'g-boum__hit' }, face(v, 112, 'ko')),
-      h('div', { class: 'g-boum__word', role: 'img', 'aria-label': 'BOUM !' }, 'BOUM !'),
+      calm() ? null : film('explosion', 350, { ms: 1150, style: { left: 63, top: 8 } }),
+      h('span', { class: 'g-boum__hit' }, h('span', null, face(v, 112, 'ko'))),
+      h('span', { class: 'g-boum__by' }, h('span', null, face(by, 152, oops ? 'panique' : 'malin'))),
+      // Le mot en volume, lettre par lettre (Blender) ; en lettrage ordinaire si ses images ne sont pas là.
+      motPret('boum') ? mot3d('boum', 'BOUM !') : h('div', { class: 'g-boum__word', role: 'img', 'aria-label': 'BOUM !' }, 'BOUM !'),
       h('div', { class: 'g-boum__cap' }, caption),
       h('div', { class: 'g-boum__band' }, h('span', { class: (tag || 'À LA RÉSERVE !').length > 12 ? 'g-boum__band--long' : undefined }, tag || 'À la réserve !')),
       h('div', { class: 'g-boum__sub' }, sub),
@@ -2454,10 +2561,15 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
         face(v, 62, 'ko'), h('span', { class: 'g-boum__pof' }, 'Pof !')),
       react);
     stage.append(page);
+    // La bille retombe dans sa réserve : un nuage de poussière à chaque rebond, et des étoiles tout autour.
+    if (!calm())
+      for (const [ms, t, x, y] of [[1480, 92, 78, 46], [1730, 58, 95, 64]]) setTimeout(() => {
+        page.querySelector('.g-boum__mini--b')?.append(film('poussiere', t, { ms: 380, style: { left: x, top: y } }));
+      }, ms);
     await Promise.race([closed, sleep(tag ? 3300 : 2700)]);
     if (disposed) return;
     page.classList.add('g-boum--out');
-    await sleep(calm() ? 0 : 170);
+    await sleep(calm() ? 0 : 300);
     page.remove();
   };
   /** « Le 5 de pique », « La Dame de cœur », « Le Joker » : la carte abattue, en toutes lettres. */
@@ -2492,7 +2604,8 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
       h('i', { class: 'pb__burst pb__burst--encre' }), h('i', { class: 'pb__burst pb__burst--jaune' }), h('i', { class: 'pb__burst pb__burst--blanc' }),
       h('span', { class: 'pb__tag' }, `Manche ${Math.floor(view.dealNo / 3) + 1} · ${cardFull(card)}`),
       h('div', { class: 'pb__cap' }, caption, why ? h('small', null, why) : null),
-      h('div', { class: 'pb__word', role: 'img', 'aria-label': 'BOUM !' }, 'BOUM !'),
+      calm() ? null : film('explosion', 620, { ms: 1200, style: { left: 66, top: 60 } }),
+      motPret('boum') ? mot3d('boum', 'BOUM !') : h('div', { class: 'pb__word', role: 'img', 'aria-label': 'BOUM !' }, 'BOUM !'),
       h('span', { class: 'pb__hit' }, face(v, 150, 'ko')),
       ...[[470, 190, 86], [500, 222, 64], [446, 170, 52]].map(([left, top, width]) => h('i', { class: 'pb__line', style: { left, top, width } })),
       h('span', { class: 'pb__band' }, tag || 'À la réserve !'),
@@ -2528,6 +2641,28 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     root.classList.toggle('game--tense', lvl === 3);
   };
   const center2 = (s: number, i: number, p: number) => xy(s, i, p);
+  /** Une bille rentre chez elle : sa maison s'illumine, une étoile file vers le score de son équipe. */
+  const fete = (s: number, x: number, y: number) => {
+    lpads[s].classList.remove('pad--fete');
+    void lpads[s].offsetWidth;
+    lpads[s].classList.add('pad--fete');
+    setTimeout(() => lpads[s].classList.remove('pad--fete'), 900);
+    eclats.etoiles(x, y, 10, { force: 120, haut: 120, ms: 950 });
+    setTimeout(() => sol.onde(x, y, '#ffcf1f', 46, 620), 120);
+    const myTeam = teamOf(N, me), t = teamOf(N, s), order = [myTeam, ...Array.from({ length: N / 2 }, (_, k) => k).filter((k) => k !== myTeam)];
+    const cell = scoreEl.children[order.indexOf(t)]?.querySelector('b');
+    if (calm() || watching || !cell?.getClientRects().length) return;
+    const r = cell.getBoundingClientRect(), [x1, y1] = toStage(r.left + r.width / 2, r.top + r.height / 2), x0 = BOARD_X + x, y0 = BOARD_Y + y;
+    const star = film('etoile', 38, { ms: 420, boucle: true, style: { left: -19, top: -19 } });
+    fxScreen.append(star);
+    const a = star.animate([
+      { transform: `translate(${x0}px,${y0}px) scale(.4)`, easing: 'cubic-bezier(.2,.8,.4,1)' },
+      { transform: `translate(${x0 + (x1 - x0) * 0.2}px,${y0 - 46}px) scale(1.25)`, offset: 0.35, easing: 'cubic-bezier(.6,0,.8,.4)' },
+      { transform: `translate(${x1}px,${y1}px) scale(.7)` },
+    ], { duration: 720 });
+    a.onfinish = () => star.remove();
+    setTimeout(() => star.remove(), 900);
+  };
   /** La bille se pose. how : ce qu'on sent dans la main quand elle n'arrive pas dans sa maison. */
   const land = (s: number, i: number, p: number, label: string, n: number, how: Haptic = 'pose') => {
     const [x, y] = center2(s, i, p), c = tint(s).c;
@@ -2535,20 +2670,77 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     // Se poser ne se sent que pour le coup qu'on joue ; une sortie ou une rentrée, aussi quand c'est sa propre bille.
     const what: Haptic = inHome(N, p) ? 'maison' : how;
     feel(what, what !== 'pose' && s === me);
-    fx('board', { kind: 'ring', x, y, c, ms: 550 });
-    fx('board', { kind: 'burst', x, y, c, ms: 650 });
+    sol.onde(x, y, c, how === 'sortie' ? 62 : 34, how === 'sortie' ? 620 : 460);
+    sol.poussiere(x, y, how === 'sortie' ? 86 : 54);
+    eclats.traits(x, y - 2, 9, 11, 25);
+    if (inHome(N, p)) fete(s, x, y);
     fx('board', { kind: 'float', x, y: y - 12, c, t: label, fs: Math.abs(n) >= 10 ? 26 : 20, ms: 950 });
-    const inner = pawnEls.get(`${s}.${i}`)!.inner;
+    ecraser(s, i);
+  };
+  /** Le rebond d'une bille qui vient de se poser : écrasée, étirée, puis immobile. */
+  const ecraser = (s: number, i: number) => {
+    const { inner } = pawnEls.get(`${s}.${i}`)!;
     inner.classList.remove('bille--land');
     void inner.offsetWidth;
     inner.classList.add('bille--land');
     setTimeout(() => inner.classList.remove('bille--land'), 440);
   };
-  const flyTo = async (s: number, i: number, p: number, amt: number) => {
-    place(s, i, p, 600, amt, 500);
-    await sleep(300);
-    unlift(s, i);
-    await sleep(340);
+  /** Où est posée une bille en ce moment, dans le plan du plateau. */
+  const posee = (s: number, i: number): [number, number] => { const e = pawnEls.get(`${s}.${i}`)!; return [e.fx, e.fy]; };
+  /**
+   * Un vol d'une place à une autre : un seul arc, la bille roule sur elle-même et laisse sa traînée.
+   * allure : fait avancer le temps à sa guise (ralenti, accélération) ; haut : le sommet de l'arc ; gros : grossit au sommet.
+   */
+  const vol = async (s: number, i: number, A: [number, number], B: [number, number], ms: number, haut: number,
+    o: { allure?: (u: number) => number; gros?: number; tours?: number; ruban?: boolean } = {}) => {
+    let ou: [number, number, number] | null = null, av: [number, number] | null = null, w0 = 0;
+    const dist = Math.hypot(B[0] - A[0], B[1] - A[1]) + haut * 1.4;
+    if (o.ruban !== false) sol.trainee(tint(s).c, () => ou);
+    await anime(ms, (u) => {
+      const w = o.allure ? o.allure(u) : u;
+      const x = A[0] + (B[0] - A[0]) * w, y = A[1] + (B[1] - A[1]) * w, z = 4 * haut * w * (1 - w);
+      const [px, py] = projector(leanTilt()).at(x, y, z), a = av && Math.hypot(px - av[0], py - av[1]) > 0.3 ? Math.atan2(py - av[1], px - av[0]) : Math.PI / 2;
+      ou = porter(s, i, x, y, z, { e: w > 0.02 && w < 0.97 ? 0.14 : 0, a, gros: 1 + (o.gros ?? 0) * Math.sin(Math.PI * w) });
+      tourner(s, i, dist * (w - w0) * (o.tours ?? 1), a);
+      av = [px, py];
+      w0 = w;
+    });
+    ou = null;
+  };
+  /** Sortir de la réserve : la bille prend son élan dans son creux, jaillit et claque sur son trou de départ. */
+  const sortir = async (s: number, i: number) => {
+    const A = posee(s, i), B = pawnXY(flat, me, s, i, 0);
+    if (calm()) { place(s, i, 0, 400); await sleep(420); return; }
+    await anime(190, (u) => porter(s, i, A[0] + Math.sin(u * 30) * 1.3 * u, A[1], 0, { e: -0.3 * u }));
+    const [ax, ay] = center2(s, i, -1);
+    sol.poussiere(ax, ay, 60);
+    eclats.traits(ax, ay, 7, 9, 22, tint(s).l);
+    await vol(s, i, A, B, 520, 92, { gros: 0.22 });
+    place(s, i, 0);
+  };
+  /** Le Valet : les deux billes s'envolent, tournoient l'une autour de l'autre et se posent chacune à la place de l'autre. */
+  const echanger = async (a: PawnRef, pa: number, b: PawnRef, pb: number) => {
+    const A = posee(a.s, a.i), B = posee(b.s, b.i);
+    if (calm()) { place(a.s, a.i, pa, 500); place(b.s, b.i, pb, 500); await sleep(520); return; }
+    const M = [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2], R = Math.hypot(A[0] - B[0], A[1] - B[1]) / 2, a0 = Math.atan2(A[1] - M[1], A[0] - M[0]);
+    const ou: ([number, number, number] | null)[] = [null, null];
+    sol.trainee(tint(a.s).c, () => ou[0]);
+    sol.trainee(tint(b.s).c, () => ou[1]);
+    let w0 = 0;
+    await anime(880, (u) => {
+      const w = u < 0.5 ? 2 * u * u : 1 - 2 * (1 - u) ** 2, th = w * Math.PI * 3, sin = Math.sin(Math.PI * w);
+      // Loin l'une de l'autre, elles se rapprochent au milieu ; voisines, elles s'écartent pour qu'on les voie tourner.
+      const r = R + (Math.min(62, Math.max(30, R * 0.45)) - R) * sin;
+      [a, b].forEach((q, k) => {
+        const g = a0 + th + k * Math.PI;
+        ou[k] = porter(q.s, q.i, M[0] + r * Math.cos(g), M[1] + r * Math.sin(g), 62 * sin, { gros: 1 + 0.25 * sin });
+        tourner(q.s, q.i, (w - w0) * Math.PI * 3 * Math.max(r, 30), g + Math.PI / 2);
+      });
+      w0 = w;
+    });
+    ou[0] = ou[1] = null;
+    place(a.s, a.i, pa);
+    place(b.s, b.i, pb);
   };
   /** La caméra se rapproche du point (x, y) du plateau, le temps d'un choc. */
   const focus = (x: number, y: number) => {
@@ -2556,47 +2748,81 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     staged = true;
     zoomTo({ x: Math.min(120, Math.max(0, x - 120)), y: Math.min(120, Math.max(0, y - 120)), w: 240 });
   };
-  /** La bille renvoyée est projetée en l'air, tournoie, puis retombe dans sa réserve et rebondit. */
+  /** La bille renvoyée : projetée très haut en tournoyant, elle retombe dans sa réserve et y rebondit deux fois. */
   const knock = async (s: number, i: number) => {
-    const { inner } = pawnEls.get(`${s}.${i}`)!;
-    inner.classList.remove('bille--land');
-    inner.classList.add('bille--ko');
-    place(s, i, -1, 720, 54, 500);
-    await sleep(360);
-    unlift(s, i);
-    await sleep(370);
-    inner.classList.remove('bille--ko');
-    void inner.offsetWidth;
-    inner.classList.add('bille--land');
-    setTimeout(() => inner.classList.remove('bille--land'), 440);
-    const [x, y] = center2(s, i, -1);
-    fx('board', { kind: 'puff', x, y, c: tint(s).c, s: 22, ms: 420 });
+    const A = posee(s, i), B = pawnXY(flat, me, s, i, -1);
+    const l = Math.hypot(B[0] - A[0], B[1] - A[1]) || 1, d = [(B[0] - A[0]) / l, (B[1] - A[1]) / l];
+    const poc = (x: number, y: number, t: number) => { const [px, py] = proj.at(x, y); sol.poussiere(px, py, t); };
+    if (calm()) { place(s, i, -1, 500); await sleep(520); return; }
+    const C: [number, number] = [B[0] - d[0] * 9, B[1] - d[1] * 9], D: [number, number] = [B[0] + d[0] * 4, B[1] + d[1] * 4];
+    const [ax, ay] = proj.at(A[0], A[1]);
+    eclats.etoiles(ax, ay, 8, { force: 190, ms: 900 });
+    await vol(s, i, A, C, 640, 150, { gros: 0.5, tours: 1.6, allure: (u) => (u < 0.55 ? 0.5 * (1 - (1 - u / 0.55) ** 2) : 0.5 + 0.5 * ((u - 0.55) / 0.45) ** 1.9) });
+    sfx('roule');
+    poc(C[0], C[1], 60);
+    await vol(s, i, C, D, 200, 26, { ruban: false });
+    poc(D[0], D[1], 34);
+    await vol(s, i, D, B, 130, 8, { ruban: false });
+    place(s, i, -1);
+    ecraser(s, i);
   };
+  /**
+   * La bille avance de trou en trou : un seul trajet continu, un rebond par trou, qui s'allonge au dernier.
+   * impact : le dernier saut part très haut et retombe au ralenti sur la bille qu'il va renvoyer.
+   */
   const hop = async (s: number, i: number, from: number, steps: number, sp: number, lap = false, impact = false) => {
-    let p = from;
-    const path = walk(from, steps, lap);
-    for (let k = 0; k < path.length; k++) {
-      const [x, y] = center2(s, i, p);
-      fx('board', { kind: 'puff', x, y, c: tint(s).c, s: 12, ms: 380 });
-      p = path[k];
-      // Dernier saut avant un choc : la caméra se rapproche, la bille monte haut et retombe au ralenti.
-      if (impact && k === path.length - 1) {
-        focus(...center2(s, i, p));
-        sfx('elan');
-        place(s, i, p, 520, Z.lift * 2.6, 500);
-        await sleep(330);
-        unlift(s, i);
-        await sleep(260);
-        break;
+    const path = walk(from, steps, lap), fin = path[path.length - 1] ?? from;
+    if (!path.length) return from;
+    if (calm()) {
+      for (const [k, p] of path.entries()) {
+        sfx('toc', k);
+        feel('pas');
+        place(s, i, p, Math.round(sp * 0.87));
+        await sleep(sp);
       }
-      sfx('toc', k);
-      feel('pas');
-      place(s, i, p, Math.round(sp * 0.87), Z.lift, 500);
-      await sleep(sp / 2);
-      unlift(s, i);
-      await sleep(sp / 2);
+      return fin;
     }
-    return p;
+    const pts = [from, ...path].map((p) => pawnXY(flat, me, s, i, p)), nb = impact ? path.length - 1 : path.length;
+    const r = Z.ps * pawnBoost();
+    // L'élan : la bille s'écrase un instant dans son trou avant de partir.
+    await anime(90, (u) => porter(s, i, ...pts[0], 0, { e: -0.24 * Math.sin((u * Math.PI) / 2) }));
+    if (nb) {
+      const durees = Array.from({ length: nb }, (_, k) => sp * (k === 0 ? 1.12 : k === nb - 1 && !impact ? 1.45 : 0.94));
+      const fins = durees.reduce<number[]>((a, d) => [...a, (a[a.length - 1] ?? 0) + d], []), total = fins[nb - 1];
+      let seg = 0, ou: [number, number, number] | null = null, av: [number, number] | null = null, v0 = 0;
+      const touche = (k: number) => {
+        sfx('toc', k);
+        feel('pas');
+        if (k < nb - 1 || impact) { const [x, y] = center2(s, i, path[k]); sol.poussiere(x, y, 22, 280); }
+      };
+      sol.trainee(tint(s).c, () => ou);
+      await anime(total, (u) => {
+        const t = u * total;
+        while (seg < nb - 1 && t >= fins[seg]) { touche(seg++); v0 = 0; }
+        const v = Math.min(1, (t - (fins[seg - 1] ?? 0)) / durees[seg]), A = pts[seg], B = pts[seg + 1];
+        const z = 4 * Z.lift * (seg === nb - 1 && !impact ? 2.3 : 1.25) * v * (1 - v);
+        const x = A[0] + (B[0] - A[0]) * v, y = A[1] + (B[1] - A[1]) * v;
+        const [px, py] = projector(leanTilt()).at(x, y, 0), a = av && Math.hypot(px - av[0], py - av[1]) > 0.05 ? Math.atan2(py - av[1], px - av[0]) : 0;
+        // Écrasée à l'appel et à la réception, un peu étirée en l'air.
+        const e = v < 0.16 ? -(0.16 - v) * 1.5 : v > 0.86 ? -(v - 0.86) * 1.5 : 0.1 * Math.sin(Math.PI * v);
+        ou = porter(s, i, x, y, z, { e, a: e < 0 ? Math.PI / 2 : a });
+        tourner(s, i, Math.hypot(B[0] - A[0], B[1] - A[1]) * Math.max(0, v - v0), a);
+        av = [px, py];
+        v0 = v;
+      });
+      ou = null;
+      touche(nb - 1);
+    }
+    // Dernier saut avant un choc : la caméra se rapproche, la bille monte, reste suspendue, puis s'abat.
+    if (impact) {
+      const A = pts[nb], B = pts[nb + 1];
+      focus(...center2(s, i, fin));
+      sfx('elan');
+      await anime(80, (u) => porter(s, i, A[0], A[1], 0, { e: -0.3 * u }));
+      await vol(s, i, A, B, 560, r * 3.4, { gros: 0.4, tours: 1.3, allure: (u) => (u < 0.66 ? 0.56 * (1 - (1 - u / 0.66) ** 2.2) : 0.56 + 0.44 * ((u - 0.66) / 0.34) ** 2.6) });
+    }
+    place(s, i, fin);
+    return fin;
   };
   const flyCard = (seat: number, card: Card, prev: GameState) => {
     const c = cardLook(card), ds = N === 4 ? (pg ? 1 : 0.88) : 0.72;
@@ -2658,9 +2884,9 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     } else if (Math.random() < 0.3 && src.local) bubble(seat, REPLIES[Math.floor(Math.random() * REPLIES.length)]);
     await sleep(380);
     if (move.kind === 'exit') {
-      await flyTo(move.pawn.s, move.pawn.i, 0, 32);
+      await sortir(move.pawn.s, move.pawn.i);
       const [x, y] = center2(move.pawn.s, move.pawn.i, 0);
-      fx('board', { kind: 'confetti', x, y, ms: 1000 });
+      eclats.confettis(x, y, 16, { force: 170, ms: 1000, couleurs: [tint(move.pawn.s).c, '#fff', '#ffcf1f'] });
       sfx('sortie');
       land(move.pawn.s, move.pawn.i, 0, 'SORTI !', 0, 'sortie');
     } else if (move.kind === 'step') {
@@ -2671,11 +2897,13 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
       const pa = next.pawns[a.s][a.i].p, pb = next.pawns[b.s][b.i].p;
       sfx('echange');
       feel('echange', a.s === me || b.s === me);
-      await Promise.all([flyTo(a.s, a.i, pa, 26), flyTo(b.s, b.i, pb, 26)]);
+      await echanger(a, pa, b, pb);
       for (const [r, p] of [[a, pa], [b, pb]] as const) {
         const [x, y] = center2(r.s, r.i, p);
-        fx('board', { kind: 'ring', x, y, c: tint(r.s).c, ms: 550 });
-        fx('board', { kind: 'burst', x, y, c: tint(r.s).c, ms: 650 });
+        sol.onde(x, y, tint(r.s).c, 40);
+        sol.poussiere(x, y, 56);
+        eclats.etoiles(x, y, 5, { force: 100, ms: 650 });
+        ecraser(r.s, r.i);
       }
       const [x, y] = center2(a.s, a.i, pa);
       fx('board', { kind: 'float', x, y: y - 14, c: '#6a4bd8', t: 'ÉCHANGE !', fs: 22, ms: 1000 });
@@ -2696,11 +2924,20 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     if (caps.length) {
       const spot = (v: PawnRef) => center2(v.s, v.i, prev.pawns[v.s][v.i].p);
       if (caps.length === 1) focus(...spot(caps[0]));
+      // Arrêt sur image : deux battements de cil sur le choc, avant que tout parte.
+      if (!calm()) {
+        const eclair = h('i', { class: 'g-eclair', 'aria-hidden': 'true' });
+        stage.append(eclair);
+        setTimeout(() => eclair.remove(), 260);
+        await sleep(70);
+      }
       for (const v of caps) {
         const [x, y] = spot(v);
-        fx('board', { kind: 'puff', x, y, c: '#fff', s: 90, ms: 320 });
+        sol.onde(x, y, '#ffcf1f', 92, 620);
+        eclats.explosion(x, y - 6, caps.length > 1 ? 150 : 185);
+        eclats.traits(x, y, 13, 34, 104, '#fff', 360);
         // L'effet et le cri de celui qui renvoie la bille (boutique).
-        boomFx((it) => fx('board', it), lookOfSeat(seat), x, y, tint(seat).c, { x: Math.min(290, Math.max(70, x)), y: Math.max(50, y - 34) });
+        boomFx((it) => fx('board', it), lookOfSeat(seat), x, y, tint(seat).c, { x: Math.min(290, Math.max(70, x)), y: Math.max(50, y - 34) }, eclats);
       }
       tocPeek();
       board.classList.remove('board--shake');
@@ -2720,7 +2957,6 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
       const names = [...new Set(caps.map((v) => nameOf(v.s)))];
       setTimeout(() => toast(`Retour à la réserve, ${names.join(' et ')} !`, 1900), 100);
       await Promise.all(caps.map((v) => knock(v.s, v.i)));
-      sfx('roule');
       // Moments forts : plusieurs billes d'un coup, une revanche, ou son propre camp renvoyé par mégarde.
       const foes = caps.filter((v) => teamOf(N, v.s) !== teamOf(N, seat));
       score = foes.length * 2;
@@ -2801,6 +3037,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
       dealing = true;
       render();
       dealing = false;
+      distribuer(next);
       const size = next.hands[me].length;
       sfx('donne');
       tap('donne');
@@ -3075,18 +3312,16 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     const p = plancheOf(st, won);
     // Pliant (sauf à clapet, qui garde l'écran du téléphone) : la fin de partie en double page.
     if (fold && fold !== 'flip') return showVictorySpread(st, won, p);
-    const confetti = Array.from({ length: 18 }, (_, i) => h('i', { style: {
-      left: `${(i * 37) % 100}%`, background: ['#ffcf1f', '#fff', '#19c6a4', '#3b5bff', '#ff7ab8'][i % 5],
-      animationDelay: `-${((i * 0.37) % 2.6).toFixed(2)}s`, animationDuration: `${(2.2 + (i % 4) * 0.3).toFixed(1)}s`,
-    } }));
     const shareBtn = h('button', { class: 'btn btn--white btn--md victory__share', type: 'button', 'aria-label': 'Partager la planche', onclick: () => shareEnd(p, shareBtn) },
       icon(ICONS.share, 22, 2.8), 'Partager') as HTMLButtonElement;
     // Le fond (couleur, rayons, confettis) couvre tout l'écran, encoche et bas compris ;
     // le contenu suit l'échelle de la scène, comme le plateau.
     victoryInner = h('div', { class: 'victory__inner' },
-      h('div', { class: 'victory__head' },
-        h('span', { class: 'victory__title' + (p.title.length > 10 ? ' victory__title--long' : '') }, p.title),
-        h('div', { class: 'victory__duo' }, ...p.duo.map((a) => avatar(a.char, a.color, 58, a.humeur)))),
+      h('div', { class: 'victory__head' + (p.won && motPret('victoire') ? ' victory__head--3d' : '') },
+        p.won && motPret('victoire') ? mot3d('victoire', p.title) : h('span', { class: 'victory__title' + (p.title.length > 10 ? ' victory__title--long' : '') }, p.title),
+        h('div', { class: 'victory__duo' },
+          p.won && !calm() ? film('coupe', 86, { ms: 2600, boucle: true, style: { position: 'relative' } }) : null,
+          ...p.duo.map((a) => avatar(a.char, a.color, 58, a.humeur)))),
       plancheEl(p),
       h('div', { style: { flex: 1, minHeight: 6 } }),
       h('div', { class: 'victory__actions' },
@@ -3102,19 +3337,26 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
         h('button', { class: 'victory__link', type: 'button', onclick: () => { closeVictory(); o.onQuit(); } }, 'Retour à la une')));
     victoryEl = h('div', { class: 'victory' + (p.won ? '' : ' victory--lost'), role: 'dialog', 'aria-label': p.won ? 'Victoire' : 'Partie perdue', style: { '--vc': p.color } },
       h('span', { class: 'victory__rays' }),
-      p.won && h('span', { class: 'victory__confetti' }, ...confetti),
       h('div', { class: 'victory__frame' }, victoryInner));
     root.append(victoryEl);
     renderRematch();
     fit();
     setTheme(p.color);
+    if (p.won && !calm()) {
+      // Les confettis pleuvent derrière la planche, puis deux gerbes partent des coins.
+      const W = root.clientWidth, H = root.clientHeight, pluie = etincelles(W, H, 30, () => 1);
+      pluie.el.classList.add('victory__pluie');
+      victoryEl.insertBefore(pluie.el, victoryEl.lastElementChild);
+      pluie.pluie(90, 5200);
+      [[0.08, 380], [0.92, 620], [0.5, 900]].forEach(([x, ms]) => setTimeout(() => { if (victoryEl?.contains(pluie.el)) pluie.confettis(W * x, H * 0.16, 34, { force: 420, ms: 1900 }); else pluie.stop(); }, ms));
+    }
   };
   const showEnd = (st: GameState) => {
     const won = watching || teamOf(N, me) === st.winner;
     if (src.initiation) setCoach(won ? 'vainqueur' : 'surpris');
     sfx(won ? 'victoire' : 'defaite');
     tap(won ? 'victoire' : 'defaite');
-    for (let k = 0; k < 3; k++) setTimeout(() => fx('board', { kind: 'confetti', x: 120 + k * 60, y: 160 + (k % 2) * 40, ms: 1200 }), k * 250);
+    for (let k = 0; k < 3; k++) setTimeout(() => { if (!disposed) eclats.confettis(110 + k * 70, 170 + (k % 2) * 40, 22, { force: 280, ms: 1500 }); }, k * 220);
     setTimeout(() => showVictory(st, won), 900);
   };
 
@@ -3122,6 +3364,9 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
   if (new URLSearchParams(location.search).has('debug')) Object.assign(window, { __tocSync: () => { view = src.state; syncPawns(view); syncTension(view); render(); } });
 
   // ---------- Démarrage ----------
+  void chargerMot('boum');
+  void chargerMot('victoire');
+  void charger('coupe');
   // Pliant refermé (il a déjà montré la double page) : on rappelle qu'elle attend, le temps de le lire.
   if (!watching && closedFoldable()) {
     const tip = h('div', { class: 'g-deplie', role: 'status' }, icon('M4 5.500 12 4v16l-8-1.500z M12 4l8 1.500v13L12 20', 18, 2.6), 'Déplie-moi : la double page t’attend');
@@ -3147,6 +3392,8 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     el: root,
     cleanup: () => {
       disposed = true;
+      sol.stop();
+      eclats.stop();
       tilt3d?.stop();
       music(false);
       closeVictory();

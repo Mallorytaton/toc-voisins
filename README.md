@@ -61,6 +61,25 @@ Si l'app a été fermée pendant une partie en ligne, l'accueil propose « Repre
 - Firebase Realtime Database + connexion anonyme (et Google pour garder sa progression), offre gratuite, sans Cloud Functions. Les deux fournisseurs, Anonyme et Google, doivent rester activés dans la console Firebase. Les données sont sous `v2/` (l'ancienne version du jeu garde les siennes à la racine). Chaque coup est validé par le moteur puis écrit en une seule mise à jour ; les règles refusent toute écriture dont la version n'est pas `version + 1`. Les mains sont sous `v2/hands/<salle>/<place>`, lisibles par le joueur assis, ou par la table si la place est un robot ou un joueur déconnecté (le téléphone « meneur », celui de l'hôte, joue pour eux).
 - PWA (vite-plugin-pwa), hébergée sur GitHub Pages.
 
+## Avatars et rendus Blender
+
+Chaque joueur compose son avatar dans l'atelier (`src/ui/screens/atelier.ts`, « Mon avatar » sur la une) : yeux, bouche, coiffure, chapeau, oreilles, lunettes, tenue, couleurs. Sa recette tient en quelques caractères dans le champ `char` du profil (`src/ui/kit/recette.ts`) : elle suit le perso partout, sans changement dans la base. Les listes de pièces ne s'allongent que par la fin.
+
+Les images viennent de scripts Blender (dossier `blender/`, Blender 5.3 ou plus récent ; Python avec Pillow et NumPy). `T` est un dossier de travail quelconque :
+
+```bash
+node blender/exporter-geometrie.mjs                      # les trous du plateau, depuis src/ui/board/geom.ts (serveur lancé avant)
+python blender/peinture.py T                             # les couleurs du plateau
+blender -b --factory-startup --python blender/plateau.py -- T 4   # puis 6
+python blender/assembler.py T                            # → public/rendus/plateau*.webp
+blender -b --factory-startup --python blender/billes.py -- T      # de même : effets.py, lettres.py
+python blender/planches.py T                             # → public/rendus et src/ui/rendus-data.ts
+blender -b --factory-startup --python blender/avatar.py -- T      # ou une seule pièce : -- T chapeau_tuque
+python blender/planches_avatar.py T                      # → public/rendus/avatar et src/ui/kit/pieces-data.ts
+```
+
+Sans une image, le dessin d'origine s'affiche à sa place. Après un changement d'images, augmenter le numéro du cache `rendus-1` dans `vite.config.ts`. `node scripts/film.mjs <dossier> boum film` tourne une séquence dans le vrai jeu.
+
 ## Développer et mettre à jour
 
 ```bash

@@ -53,7 +53,8 @@ export function openAccountSheet() {
       pushSetting(),
       soundSettings(),
       navigator.onLine && button('Ma fiche de héros', 'yellow', () => { close(); go('/joueur/' + currentUid()); }, { size: 'md', block: true }),
-      button('Changer de héros', 'white', () => { close(); go(ROUTES.pick); }, { size: 'md', block: true }),
+      button('Mon avatar', 'primary', () => { close(); go(ROUTES.atelier); }, { size: 'md', block: true }),
+      button('Changer de surnom', 'white', () => { close(); go(ROUTES.pick); }, { size: 'md', block: true }),
       button('Fermer', 'text', close),
       h('span', { class: 't-mini', style: { textAlign: 'center', color: 'var(--ink-3)' } },
         `Version du ${new Date(__BUILD__).toLocaleString('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}`)));

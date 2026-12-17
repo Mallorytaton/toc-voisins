@@ -4,7 +4,8 @@ import { CHARS, COLOR_NAMES, type CharId, type ColorName } from './kit/data';
 import { DEFAULT_VARIANTS } from '../engine';
 import type { League } from '../net/league';
 
-export const DEMO = new URLSearchParams(location.search).has('demo');
+/** VITE_APERCU : la construction d'aperçu (une démonstration jouable, sans réseau ni compte), jamais celle du site. */
+export const DEMO = import.meta.env.VITE_APERCU === '1' || new URLSearchParams(location.search).has('demo');
 
 export type Presence = 'on' | 'game' | 'off';
 
