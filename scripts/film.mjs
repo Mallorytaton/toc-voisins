@@ -1,12 +1,12 @@
 // Tourne de petites séquences dans le vrai jeu (partie locale contre les robots) : captures ou film.
 // Usage : node scripts/film.mjs <dossier> <séquence> [film]   (serveur `npx vite --port 5180` lancé avant)
-// Séquences : atelier, kiosque, plateau, donne, sortie, saut, sept, echange, boum, maison, victoire. « film » : une image tous les 60e de seconde (ralenti à la prise).
+// Séquences : atelier, kiosque, plateau, donne, sortie, saut, sept, echange, boum, maison, victoire. « film » : une image tous les 60e de seconde (l'horloge de la page est tenue par la caméra).
 import { chromium, webkit } from '@playwright/test';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
 const [out = 'film', quoi = 'boum', mode = ''] = process.argv.slice(2);
-const FILM = mode === 'film', LENT = FILM ? Number(process.env.TOC_LENT ?? 6) : 1;
+const FILM = mode === 'film';
 const N = process.env.TOC_N ?? '4';
 const vw = Number(process.env.TOC_VW ?? 393), vh = Number(process.env.TOC_VH ?? 852);
 const browser = await (process.env.TOC_WEBKIT ? webkit : chromium).launch();
@@ -36,47 +36,66 @@ if (!HORS_PARTIE) {
   await page.getByRole('button', { name: 'Compléter avec des robots' }).click();
 }
 
-// ---------- La caméra : chaque image d'une page ralentie, horodatée ----------
-let cdp, frames = [], t0 = 0;
-const ralentir = async (k) => {
-  await page.evaluate((k) => {
-    if (!window.__vrai) window.__vrai = { st: window.setTimeout.bind(window), now: performance.now.bind(performance), raf: window.requestAnimationFrame.bind(window), date: Date.now.bind(Date) };
-    const v = window.__vrai, n0 = v.now(), j0 = performance.now(), d0 = Date.now();
-    performance.now = () => j0 + (v.now() - n0) / k;
-    Date.now = () => Math.round(d0 + (v.now() - n0) / k);
-    window.setTimeout = (f, ms = 0, ...a) => v.st(f, ms * k, ...a);
-    window.requestAnimationFrame = (f) => v.raf(() => f(performance.now()));
-  }, k);
-  await cdp.send('Animation.enable');
-  await cdp.send('Animation.setPlaybackRate', { playbackRate: 1 / k });
-};
+// ---------- La caméra : on tient l'horloge de la page et on photographie chaque 60e de seconde, en pleine définition ----------
+const IPS = Number(process.env.TOC_IPS ?? 60), IMAGE = 1000 / IPS;
+let enFilm = false, nb = 0, dejaVu = 0;
+const dossier = join(out, quoi);
 const tourner = async () => {
   if (!FILM) return;
-  cdp = await ctx.newCDPSession(page);
-  await ralentir(LENT);
-  mkdirSync(join(out, quoi), { recursive: true });
-  cdp.on('Page.screencastFrame', (f) => {
-    frames.push({ t: f.metadata.timestamp, d: f.data });
-    cdp.send('Page.screencastFrameAck', { sessionId: f.sessionId }).catch(() => {});
+  rmSync(dossier, { recursive: true, force: true });
+  mkdirSync(dossier, { recursive: true });
+  await page.evaluate(() => {
+    // Le temps n'avance plus que par __avancer : minuteries, images et animations suivent toutes la même horloge.
+    const reel = performance.now(), jour = Date.now();
+    let t = reel, n = 1e6, minuteries = [], images = [];
+    performance.now = () => t;
+    Date.now = () => Math.round(jour + t - reel);
+    window.setTimeout = (f, ms = 0, ...a) => { minuteries.push({ id: ++n, a: t + Math.max(0, ms), f: () => f(...a) }); return n; };
+    window.setInterval = (f, ms = 0, ...a) => { const id = ++n, pas = () => { f(...a); if (!finis.has(id)) minuteries.push({ id, a: t + ms, f: pas }); }; minuteries.push({ id, a: t + ms, f: pas }); return id; };
+    const finis = new Set(), stop = window.clearTimeout.bind(window);
+    window.clearTimeout = window.clearInterval = (id) => { finis.add(id); minuteries = minuteries.filter((m) => m.id !== id); stop(id); };
+    window.requestAnimationFrame = (f) => { images.push({ id: ++n, f }); return n; };
+    window.cancelAnimationFrame = (id) => { images = images.filter((i) => i.id !== id); };
+    const debuts = new Map(), passees = new WeakSet();
+    const caler = () => {
+      for (const a of document.getAnimations()) {
+        // Finie, elle garde sa dernière image : on n'y touche plus.
+        if (passees.has(a)) continue;
+        if (!debuts.has(a)) { debuts.set(a, t - (debuts.premier ? 0 : Number(a.currentTime) || 0)); try { a.pause(); } catch { /* déjà finie */ } }
+        const c = t - debuts.get(a), fin = a.effect?.getComputedTiming().endTime ?? Infinity;
+        try { if (c >= fin) { a.finish(); passees.add(a); debuts.delete(a); } else a.currentTime = c; } catch { /* retirée entre-temps */ }
+      }
+      debuts.premier = true;
+    };
+    caler();
+    window.__avancer = async (ms) => {
+      const but = t + ms;
+      for (;;) {
+        minuteries.sort((x, y) => x.a - y.a);
+        if (!minuteries.length || minuteries[0].a > but) break;
+        const m = minuteries.shift();
+        t = Math.max(t, m.a);
+        try { m.f(); } catch (e) { console.error(String(e)); }
+        for (let i = 0; i < 6; i++) await null;
+      }
+      t = but;
+      const l = images;
+      images = [];
+      for (const i of l) { try { i.f(t); } catch (e) { console.error(String(e)); } }
+      for (let i = 0; i < 12; i++) await null;
+      caler();
+    };
   });
-  await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 92, maxWidth: vw * 2, maxHeight: vh * 2, everyNthFrame: 1 });
-  t0 = Date.now();
+  enFilm = true;
 };
-const couper = async () => {
-  if (!FILM) return;
-  await cdp.send('Page.stopScreencast');
-  const dir = join(out, quoi);
-  rmSync(dir, { recursive: true, force: true }); mkdirSync(dir, { recursive: true });
-  const list = ['ffconcat version 1.0'];
-  frames.forEach((f, i) => {
-    const n = `${String(i).padStart(5, '0')}.jpg`;
-    writeFileSync(join(dir, n), Buffer.from(f.d, 'base64'));
-    list.push(`file '${n}'`, `duration ${(((frames[i + 1]?.t ?? f.t + 0.1) - f.t) / LENT).toFixed(5)}`);
-  });
-  writeFileSync(join(dir, 'liste.txt'), list.join('\n'));
-  console.log(quoi, frames.length, 'images pour', ((frames.at(-1).t - frames[0].t) / LENT).toFixed(1), 's');
+const couper = async () => { if (FILM) console.log(quoi, nb, 'images pour', (nb / IPS).toFixed(1), 's'); };
+const wait = async (ms) => {
+  if (!enFilm) return page.waitForTimeout(ms);
+  for (dejaVu += ms; dejaVu >= IMAGE; dejaVu -= IMAGE) {
+    await page.evaluate((d) => window.__avancer(d), IMAGE);
+    await page.screenshot({ path: join(dossier, `${String(nb++).padStart(5, '0')}.jpg`), type: 'jpeg', quality: 92 });
+  }
 };
-const wait = (ms) => page.waitForTimeout(ms * (FILM && cdp ? LENT : 1));
 let n = 0;
 const photo = async (nom) => { if (!FILM) { mkdirSync(out, { recursive: true }); await page.screenshot({ path: join(out, `${quoi}-${String(n++).padStart(2, '0')}${nom ? '-' + nom : ''}.png`) }); } };
 const rafale = async (k, ms) => { for (let i = 0; i < k; i++) { await wait(ms); await photo(''); } };
@@ -106,7 +125,7 @@ const carte = (k = 0) => page.locator('.hand .pcard').nth(k).click({ force: true
 const jouer = async () => {
   const rentrer = page.getByRole('button', { name: 'Rentrer à la maison' });
   if (await rentrer.count()) { await rentrer.click(); await wait(350); }
-  await page.locator('.g-play:not([hidden])').click();
+  await page.locator('.g-play:not([hidden])').click({ force: enFilm });
 };
 
 const SCENES = {
@@ -141,7 +160,7 @@ const SCENES = {
   },
   async kiosque() { await page.evaluate(() => { location.hash = '/boutique'; }); await page.waitForTimeout(2500); await tourner(); await wait(2600); await photo(''); },
   async plateau() { await lancer(); await page.waitForTimeout(2600); if (process.env.TOC_CSS) await page.addStyleTag({ content: process.env.TOC_CSS }); await page.waitForTimeout(300); await photo(''); },
-  async donne() { await tourner(); await lancer(); await rafale(12, 250); if (FILM) await wait(1500); },
+  async donne() { await lancer(); await tourner(); await rafale(12, 250); },
   async sortie() {
     await jusquaMonTour(); await pose(['AS0', '4H0', '9C0', 'QH0'], { '1.0': 12, '2.0': 30, '3.0': 22 }); await page.waitForTimeout(1200);
     await tourner(); await wait(300); await carte(0); await wait(600); await photo('choix'); await jouer(); await rafale(9, 170); if (FILM) await wait(900);

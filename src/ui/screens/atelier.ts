@@ -105,7 +105,9 @@ export function atelierScreen(): { el: HTMLElement; cleanup: () => void } {
     onclick: (e: Event) => {
       onglet = o;
       haptic('touche');
-      (e.currentTarget as HTMLElement).scrollIntoView({ inline: 'center', block: 'nearest', behavior: calme() ? 'auto' : 'smooth' });
+      // Seule la rangée d'onglets défile : scrollIntoView poussait aussi tout l'écran sur le côté avec les derniers onglets.
+      const b = e.currentTarget as HTMLElement;
+      onglets.scrollTo({ left: onglets.scrollLeft + b.getBoundingClientRect().left - onglets.getBoundingClientRect().left - (onglets.clientWidth - b.offsetWidth) / 2, behavior: calme() ? 'auto' : 'smooth' });
       dessiner();
       grille.scrollTop = 0;
     },
