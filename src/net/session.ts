@@ -301,7 +301,8 @@ export class RoomSession implements Room {
       }));
     }
     // Au retour dans l'app, et de temps en temps : le serveur est-il toujours là ? (« présent » lui est redit au passage)
-    const lien = surveillerLien(() => set(node('rooms', this.code, 'presence', this.uid), true));
+    const lien = surveillerLien(() => set(node('rooms', this.code, 'presence', this.uid), true),
+      () => toast('Connexion retrouvée : te revoilà dans la partie.', 2200));
     this.offs.push(lien.fin);
     await new Promise<void>((resolve) => {
       this.offs.push(onValue(node('rooms', this.code), (snap) => {

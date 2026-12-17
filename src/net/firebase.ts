@@ -39,21 +39,29 @@ export const serverNow = () => Date.now() + serverOffset;
 // ce qu'il ferme l'app. On demande donc régulièrement un signe de vie au serveur, et tout de suite au retour dans l'app.
 
 /** Au retour dans l'app, le serveur a ce temps pour répondre ; ensuite, on refait la connexion (ms). */
-const RETOUR_MS = 2500;
+const RETOUR_MS = 3000;
 /** Pendant la partie : sans nouvelles depuis ce temps, on prend des nouvelles ; et le temps laissé pour répondre. */
-const SILENCE_MS = 12_000, REPONSE_MS = 5000;
+const SILENCE_MS = 12_000, REPONSE_MS = 6000;
+/** Une connexion qu'on vient de refaire a tout ce temps pour s'établir : sur un réseau lent, on ne la coupe pas en route. */
+const REPIT_MS = 30_000;
 
 /**
- * Surveille la connexion. `signe` : une petite écriture que le serveur doit confirmer.
- * `vu` est à appeler à chaque nouvelle reçue du serveur ; `fin` arrête la surveillance.
+ * Surveille la connexion. `signe` : une petite écriture que le serveur doit confirmer ; `retrouvee` : appelé quand une
+ * connexion morte a été refaite. Rend `vu`, à appeler à chaque nouvelle reçue du serveur, et `fin`, qui arrête tout.
  */
-export function surveillerLien(signe: () => Promise<unknown>): { vu: () => void; fin: () => void } {
-  let dernier = Date.now(), enCours = false, refaite = 0;
+export function surveillerLien(signe: () => Promise<unknown>, retrouvee?: () => void): { vu: () => void; fin: () => void } {
+  let dernier = Date.now(), enCours = false, refaite = 0, branchee = false, attendue = false;
   const vu = () => { dernier = Date.now(); };
+  const off = onValue(ref(database(), '.info/connected'), (s) => {
+    branchee = s.val() === true;
+    if (branchee) vu();
+    if (branchee && attendue) { attendue = false; retrouvee?.(); }
+  });
   const refaire = () => {
-    // Pas deux fois coup sur coup : une connexion neuve a besoin d'un instant pour s'établir.
-    if (Date.now() - refaite < 4000 || !navigator.onLine) return;
+    // Firebase sait déjà que la connexion est coupée : il la refait lui-même, on ne s'en mêle pas (sauf s'il traîne).
+    if (!navigator.onLine || Date.now() - refaite < REPIT_MS || (!branchee && Date.now() - dernier < REPIT_MS)) return;
     refaite = Date.now();
+    attendue = true;
     goOffline(db);
     goOnline(db);
   };
@@ -75,6 +83,7 @@ export function surveillerLien(signe: () => Promise<unknown>): { vu: () => void;
   document.addEventListener('visibilitychange', retour);
   for (const ev of ['pageshow', 'focus', 'online']) window.addEventListener(ev, retour);
   return { vu, fin: () => {
+    off();
     clearInterval(battement);
     document.removeEventListener('visibilitychange', retour);
     for (const ev of ['pageshow', 'focus', 'online']) window.removeEventListener(ev, retour);

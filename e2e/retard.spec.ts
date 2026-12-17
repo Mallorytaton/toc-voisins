@@ -137,3 +137,19 @@ test('téléphone verrouillé pendant l’échange : sa carte n’est pas donné
   await donner(ami.page);
   await expect.poll(() => salle(f, code).phase, { timeout: 15_000 }).toBe('play');
 });
+
+test('réseau très lent au réveil : la connexion a le temps de se refaire', async ({ browser, baseURL }) => {
+  const { f, code, hote, ami } = await table(browser, baseURL!);
+  await donner(hote.page);
+  await donner(ami.page);
+  await expect(hote.page.locator('.g-hint b')).toContainText('À toi', { timeout: 60_000 });
+  await aJour(f, code, ami.page, 15_000);
+  f.endormir(ami.ctx);
+  await jouer(hote.page);
+  await expect.poll(() => salle(f, code).turn, { timeout: 60_000 }).toBe(2);
+  // Deux secondes par message dans chaque sens, pour ce téléphone seulement : une connexion en demande plusieurs.
+  f.lent.set(ami.ctx, 2000);
+  await reveiller(ami.page);
+  await aJour(f, code, ami.page, 45_000);
+  expect(f.ouvertures(ami.ctx)).toBeLessThanOrEqual(3);
+});

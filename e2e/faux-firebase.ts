@@ -6,7 +6,7 @@ import type { BrowserContext, WebSocketRoute } from '@playwright/test';
 type Json = null | string | number | boolean | Json[] | { [k: string]: Json };
 type Objet = { [k: string]: Json };
 interface Ecoute { p: string; tag?: number; vide: boolean }
-interface Poste { ws: WebSocketRoute; ecoutes: Ecoute[]; adieu: Map<string, Json>; morte: boolean; tampon: string[]; reste: number; uid: string }
+interface Poste { ctx: BrowserContext; ws: WebSocketRoute; ecoutes: Ecoute[]; adieu: Map<string, Json>; morte: boolean; tampon: string[]; reste: number; uid: string }
 
 const morceaux = (p: string) => p.split('/').filter(Boolean);
 const copie = <T>(x: T): T => JSON.parse(JSON.stringify(x ?? null)) as T;
@@ -16,6 +16,11 @@ export class FauxFirebase {
   private postes = new Map<BrowserContext, Poste[]>();
   /** Retard ajouté à chaque message, dans chaque sens (ms). */
   delai = 15;
+  /** Un téléphone au réseau lent : son propre retard (ms). */
+  lent = new Map<BrowserContext, number>();
+  private nombre = new Map<BrowserContext, number>();
+  /** Connexions ouvertes par ce téléphone depuis le début. */
+  ouvertures(ctx: BrowserContext) { return this.nombre.get(ctx) ?? 0; }
   /** Écritures refusées (version déjà prise), pour les contrôles. */
   refus = 0;
   private suite = 0;
@@ -69,7 +74,7 @@ export class FauxFirebase {
   }
 
   private dire(poste: Poste, m: Json) {
-    setTimeout(() => { if (!poste.morte) { try { poste.ws.send(JSON.stringify(m)); } catch { /* page fermée */ } } }, this.delai);
+    setTimeout(() => { if (!poste.morte) { try { poste.ws.send(JSON.stringify(m)); } catch { /* page fermée */ } } }, this.lent.get(poste.ctx) ?? this.delai);
   }
   private envoyer(poste: Poste, e: Ecoute) {
     this.dire(poste, { t: 'd', d: { a: 'd', b: { p: morceaux(e.p).join('/'), d: e.vide ? null : copie(this.lire(e.p)), ...(e.tag === undefined ? {} : { t: e.tag }) } } });
@@ -127,9 +132,10 @@ export class FauxFirebase {
       return r.abort();
     });
     await ctx.routeWebSocket(/(firebasedatabase\.app|firebaseio\.com)/, (ws) => {
-      const poste: Poste = { ws, ecoutes: [], adieu: new Map(), morte: false, tampon: [], reste: 0, uid };
+      this.nombre.set(ctx, this.ouvertures(ctx) + 1);
+      const poste: Poste = { ctx, ws, ecoutes: [], adieu: new Map(), morte: false, tampon: [], reste: 0, uid };
       this.postes.set(ctx, [...(this.postes.get(ctx) ?? []), poste]);
-      ws.onMessage((m) => { if (!poste.morte) setTimeout(() => { if (!poste.morte) this.recevoir(poste, String(m)); }, this.delai); });
+      ws.onMessage((m) => { if (!poste.morte) setTimeout(() => { if (!poste.morte) this.recevoir(poste, String(m)); }, this.lent.get(ctx) ?? this.delai); });
       ws.onClose(() => this.oublier(ctx, poste));
       const hote = new URL(ws.url()).host;
       this.dire(poste, { t: 'c', d: { t: 'h', d: { ts: Date.now(), v: '5', h: hote, s: 's' + ++this.suite } } });
