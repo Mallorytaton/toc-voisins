@@ -3068,6 +3068,12 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     if (next.phase === 'over' && prev.phase !== 'over') showEnd(next);
   };
 
+  /** Coups joués pendant que cet écran dormait : on se recale d'un coup sur la partie, sans rejouer un trajet qui n'a plus de sens. */
+  const rattraper = async (prev: GameState, next: GameState) => {
+    await animate(prev, next, true);
+    if (next.phase === 'over' && prev.phase !== 'over') showEnd(next);
+    else if (next.v > prev.v + 1 && next.phase === 'play') toast(`${next.v - prev.v} coups joués pendant ton absence`, 2600);
+  };
   const queue: { prev: GameState; next: GameState; reset: boolean }[] = [];
   const pump = async () => {
     if (busy) return;
@@ -3077,12 +3083,22 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
       if (document.hidden || queue.length > 2) {
         const first = queue[0], last = queue[queue.length - 1];
         queue.length = 0;
-        await animate(first.prev, last.next, true);
-        if (last.next.phase === 'over' && first.prev.phase !== 'over') showEnd(last.next);
+        await rattraper(first.prev, last.next);
         continue;
       }
       const e = queue.shift()!;
-      await animate(e.prev, e.next, e.reset);
+      try {
+        // Il manque des coups entre les deux (connexion coupée un moment) : on rattrape.
+        if (!e.reset && e.next.v > e.prev.v + 1) await rattraper(e.prev, e.next);
+        else await animate(e.prev, e.next, e.reset);
+      } catch (err) {
+        // Une animation qui échoue ne doit jamais figer la partie : l'écran se recale sur l'état réel et continue.
+        console.warn('animation', err);
+        staged = false;
+        zoomTo(null);
+        await animate(e.prev, e.next, true);
+        if (e.next.phase === 'over' && e.prev.phase !== 'over') showEnd(e.next);
+      }
     }
     busy = false;
     if (disposed) return;

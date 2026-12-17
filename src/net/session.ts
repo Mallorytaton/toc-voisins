@@ -24,7 +24,7 @@ import {
 import { toast } from '../ui/dom';
 import { DEMO_GUESTS } from '../ui/demo';
 import { type CharId, type ColorName, SEAT_COLORS } from '../ui/kit/data';
-import { WEEK, arr, database, ensureAuth, list, node, serverNow } from './firebase';
+import { WEEK, arr, database, ensureAuth, list, node, serverNow, surveillerLien } from './firebase';
 import { getLeagueOnce, recordLeagueGame } from './league';
 import { awardGame, recordPlayerStats } from './social';
 import { notifyPlayers } from './push';
@@ -299,12 +299,13 @@ export class RoomSession implements Room {
           set(presRef, true);
         }
       }));
-      const onVis = () => { if (document.visibilityState === 'visible') set(presRef, true).catch(() => undefined); };
-      document.addEventListener('visibilitychange', onVis);
-      this.offs.push(() => document.removeEventListener('visibilitychange', onVis));
     }
+    // Au retour dans l'app, et de temps en temps : le serveur est-il toujours là ? (« présent » lui est redit au passage)
+    const lien = surveillerLien(() => set(node('rooms', this.code, 'presence', this.uid), true));
+    this.offs.push(lien.fin);
     await new Promise<void>((resolve) => {
       this.offs.push(onValue(node('rooms', this.code), (snap) => {
+        lien.vu();
         const raw = snap.val();
         if (!raw?.meta) {
           const had = !!this.room;
@@ -522,9 +523,15 @@ export class RoomSession implements Room {
   }
 
   private listed = false;
+  /** Depuis quand chaque joueur assis est absent (heure du serveur), vu d'ici. */
+  private absents = new Map<string, number>();
 
   private afterChange() {
     const r = this.room;
+    for (const u of r?.seats ?? []) {
+      if (!u || u === BOT || this.isOnline(u)) this.absents.delete(u);
+      else if (!this.absents.has(u)) this.absents.set(u, serverNow());
+    }
     // Partie à ton rythme : elle s'ajoute à ta liste de l'accueil (et la quitte si l'hôte repasse en direct).
     const slow = !!r?.meta.slow && this.mySeat >= 0;
     if (slow !== this.listed) {
@@ -666,6 +673,15 @@ export class RoomSession implements Room {
     return uid === BOT || (!this.room!.meta.slow && !this.isOnline(uid));
   }
 
+  /**
+   * Combien de temps attendre encore un joueur absent avant de jouer pour lui. Les 30 s partent de son départ, pas du début
+   * de son tour : un téléphone verrouillé un instant, après une longue réflexion, ne doit pas se faire voler son coup.
+   */
+  private patience(seat: number) {
+    const r = this.room!;
+    return Math.max(0, Math.max(r.turnAt, this.absents.get(r.seats[seat]) ?? 0) + TURN_MS - serverNow());
+  }
+
   /** Appelé quand l'écran a fini d'animer : le meneur fait avancer la partie si besoin. */
   drive() {
     clearTimeout(this.driveTimer);
@@ -692,8 +708,15 @@ export class RoomSession implements Room {
       });
     }
     if (st.phase === 'exchange') {
-      const seat = st.exchange.findIndex((c, k) => !c && this.automated(k));
+      // Les robots donnent tout de suite ; un joueur absent a le temps de revenir choisir sa carte.
+      const robots = st.exchange.findIndex((c, k) => !c && r.seats[k] === BOT);
+      const seat = robots >= 0 ? robots : st.exchange.findIndex((c, k) => !c && this.automated(k));
       if (seat < 0) return;
+      const reste = r.seats[seat] === BOT ? 0 : this.patience(seat);
+      if (reste) {
+        this.driveTimer = window.setTimeout(() => this.drive(), reste);
+        return;
+      }
       return run(async () => {
         const h = normHand((await get(node('hands', this.code, seat))).val());
         const full = toFull(st, seat, h?.deal === st.dealNo ? h.cards : []);
@@ -703,7 +726,7 @@ export class RoomSession implements Room {
     }
     if (st.phase !== 'play' || !this.automated(st.turn)) return;
     // Un robot réfléchit un peu ; un joueur absent (app fermée, réseau perdu) garde 30 s pour revenir. Un joueur présent n'a pas de chrono.
-    const wait = r.seats[st.turn] === BOT ? BOT_THINK_MS : Math.max(0, r.turnAt + TURN_MS - serverNow());
+    const wait = r.seats[st.turn] === BOT ? BOT_THINK_MS : this.patience(st.turn);
     const v = st.v;
     this.driveTimer = window.setTimeout(() => {
       const now = this.room?.state;
@@ -814,14 +837,16 @@ export class OnlineGame implements GameSource {
     if (!r?.state || !this.s.handReady()) return;
     const next = this.view();
     const prev = this.state;
-    if (next.v === prev.v && JSON.stringify(next.hands[this.mySeat]) === JSON.stringify(prev.hands[this.mySeat])) {
+    const pareil = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+    if (next.v === prev.v && next.turn === prev.turn && pareil(next.hands[this.mySeat], prev.hands[this.mySeat]) && pareil(next.exchange, prev.exchange)) {
       // Rien de neuf à animer (ex. un joueur s'est déconnecté) : le meneur peut devoir agir.
       if (this.idle) this.s.drive();
       return;
     }
     this.idle = false;
     this.state = next;
-    const reset = prev.phase === 'over' && next.phase !== 'over';
+    // Un coup refusé par le serveur (quelqu'un a joué avant) ramène en arrière : on se recale, sans rejouer d'animation.
+    const reset = (prev.phase === 'over' && next.phase !== 'over') || next.v < prev.v;
     // Fin de partie : XP, jetons et points de classement (une fois par partie).
     if (next.phase === 'over' && prev.phase !== 'over' && this.mySeat >= 0) {
       void awardGame(`${this.code}:${next.v}`, teamOf(next.n, this.mySeat) === next.winner);
