@@ -177,10 +177,10 @@ export class LocalGame implements GameSource {
     this.subs.forEach((cb) => cb(prev, true));
   }
 
-  /** Essais automatisés (?debug) : fait jouer tout de suite la place dont c'est le tour, sa carte Rebondissement d'abord. */
-  robot() {
+  /** Essais automatisés (?debug) : fait jouer tout de suite la place dont c'est le tour, sa carte Rebondissement d'abord (contre `cible`). */
+  robot(cible?: number) {
     clearTimeout(this.timer);
-    const st = this.state, a = rebondActions(st);
+    const st = this.state, a = rebondActions(st).filter((x) => cible === undefined || x.a === cible);
     if (a.length) return this.set(jouerRebond(st, a[a.length >> 1], cryptoRng));
     const coups = legalMoves(st).map((m) => applyMove(st, m));
     this.set(coups.find((x) => x.lastCaptures.length) ?? coups[0]);

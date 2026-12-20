@@ -1,12 +1,13 @@
-"""Les objets des cartes Rebondissement, image par image : le rocher du Barrage, le drapeau de la Trêve, le boomerang, la cape.
-Usage : blender -b --factory-startup --python blender/rebond.py -- <dossier de travail> [rocher|drapeau|boomerang|cape …]
+"""Les objets des cartes Rebondissement, image par image : le rocher du Barrage, le drapeau de la Trêve, le boomerang, la cape,
+et la loupe du Pickpocket (une seule image, son verre reste vide : le jeu y montre les cartes en plus grand).
+Usage : blender -b --factory-startup --python blender/rebond.py -- <dossier de travail> [rocher|drapeau|boomerang|cape|loupe …]
 Puis : python blender/planches_rebond.py <dossier de travail>"""
 import bmesh, bpy, math, os, random, sys
 from mathutils import Euler, Vector, noise
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from commun import ENCRE, args, cerner, dessine, lin, rendre, scene, uni
 
-OUT, QUOI = args()[0], args()[1:] or ['rocher', 'drapeau', 'boomerang', 'cape']
+OUT, QUOI = args()[0], args()[1:] or ['rocher', 'drapeau', 'boomerang', 'cape', 'loupe']
 
 
 def pas(a, b, t):
@@ -163,6 +164,34 @@ def cape():
             x, t = q.x, q.y; large = .72 + 1.15 * t ** .8
             v.co = Vector((x * large + .1 * t * math.sin(ph + t * 3), 1.2 - 2.7 * t - .22 * t * math.cos(x * math.pi * 2.5) + .13 * t * math.sin(ph + x * 4 + 1), (.34 * math.cos(x * math.pi * 2.5 + .35 * math.sin(ph)) * t + .22 * t * math.sin(ph - t * 4 + x * 1.4)) - .5 * (x * x)))
         o.data.update(); rendre(f'{OUT}/cape-{f:02d}.png')
+
+
+
+def loupe():
+    """1 image : la loupe du voleur vue de face, le manche en bas à droite. Le centre du verre est à 37 % du bord gauche et du haut."""
+    scene(560, 4.0, ech=32); sc = bpy.context.scene; CX, CY = -.52, .52
+    or_, rouge, noir = dessine('or', clair=.45, fonce=.36, vers=(-.4, .55, .74)), dessine('manche', clair=.4, fonce=.36, vers=(-.4, .55, .74)), dessine('bague', clair=.4, fonce=.4, vers=(-.4, .55, .74))
+    def tour(profil, mat, c, trait, n=96):
+        """Un profil (rayon, hauteur) tourné autour de l'axe z."""
+        bm = bmesh.new(); k = len(profil); rs = [[bm.verts.new((r * math.cos(a), r * math.sin(a), z)) for r, z in profil] for a in (i * math.tau / n for i in range(n))]
+        for i in range(n):
+            for j in range(k):
+                a, b = (i, (i + 1) % n), (j, (j + 1) % k)
+                if profil[j][0] + profil[b[1]][0] > 1e-5:
+                    bm.faces.new((rs[a[0]][b[0]], rs[a[1]][b[0]], rs[a[1]][b[1]], rs[a[0]][b[1]]))
+        bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
+        o = maille('t', bm, mat, trait, True); o.color = lin(c); return o
+    # L'anneau.
+    rond = [(1.18 + .115 * math.cos(q), .17 * math.sin(q)) for q in (i * math.tau / 24 for i in range(24))]
+    tour(rond, or_, '#ffcf1f', .085).location = (CX, CY, 0)
+    # Le manche : une bague, puis la poignée renflée, couchés vers le bas à droite.
+    axe = bpy.data.objects.new('axe', None); sc.collection.objects.link(axe); axe.location = (CX, CY, 0); axe.rotation_euler = (math.radians(90), 0, math.radians(45))
+    def long_(pts):
+        return [(0, pts[0][0])] + [(r, z) for z, r in pts] + [(0, pts[-1][0])]
+    for pts, mat, c, trait in (([(1.22, .13), (1.24, .16), (1.5, .16), (1.52, .13)], noir, '#8f86b5', .075), ([(1.5, .2), (1.53, .24), (1.62, .24), (1.65, .2)], or_, '#ffcf1f', .075),
+                               ([(1.63, .17), (1.7, .2), (1.95, .245), (2.25, .25), (2.45, .235), (2.56, .205), (2.63, .155), (2.665, .09), (2.675, .04)], rouge, '#ff5433', .085)):
+        o = tour(long_(pts), mat, c, trait, 72); o.parent = axe; o.rotation_euler = (0, 0, 0)
+    rendre(f'{OUT}/loupe-00.png')
 
 
 for q in QUOI:

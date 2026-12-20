@@ -2,8 +2,9 @@
 // drapeau, boomerang, cape) viennent de Blender (blender/rebond.py). Rien ici ne change la partie : src/engine/rebond.ts décide.
 import { type CarteRebond, FAMILLE, NOM_REBOND } from '../../engine';
 import { h } from '../dom';
+import { cardBack } from '../kit/kit';
 import { carteRebond, dosRebond, familleDe } from '../kit/rebond';
-import { anime, film } from '../rendus';
+import { anime, film, fondImage } from '../rendus';
 import { sfx } from '../sound';
 import type { Etincelles } from './etincelles';
 import { type Fx, burstPath } from './fx';
@@ -24,9 +25,7 @@ export interface Table {
   /** Pliants : la case du plateau dans la scène (gauche, haut, droite, bas) ; null sur téléphone */
   cadre(): [number, number, number, number] | null;
 }
-/** Le coin du plateau dans la scène. */
-const PX = 16, PY = 70;
-/** Le haut de l'annonce (et de la nuit) dans la scène. */
+/** Le haut de l'annonce dans la scène. */
 const HAUT = 56;
 export const secousse = (t: Table, forte = true) => {
   t.board.classList.remove('board--shake', 'board--fremit');
@@ -238,21 +237,129 @@ export async function fleches(t: Table, [ax, ay]: Pt, [bx, by]: Pt) {
 }
 
 // ---------- Pickpocket ----------
-/** La nuit tombe sur le plateau, un projecteur sur la victime, et le voleur masqué passe la tête. Rend de quoi rallumer. */
-export function nuit(t: Table, [x, y]: Pt, voleur: HTMLElement): () => Promise<void> {
+/** Une carte dans le repère de l'écran de jeu : son centre, sa hauteur (px), son angle (comme Pose, dans cartes3d.ts). */
+export interface Place { x: number; y: number; h: number; rot?: number }
+/** Les cartes qu'on fouille : leur boîte, les cartes dedans (relues à chaque image : la main se redessine), et où elles sont. */
+export interface Paquet { boite: HTMLElement; cartes(): HTMLElement[]; places(): Place[] }
+export interface Fouille {
+  /** La loupe passe sur toutes les cartes ; ensuite, elle continue d'hésiter jusqu'à `choisir` ou `partir`. */
+  parcourir(presse: boolean): Promise<void>;
+  /** Elle s'arrête sur la carte n° k, qui sort du rang. Rend l'endroit d'où cette carte s'envole. */
+  choisir(k: number): Promise<Place>;
+  /** La carte n° k est partie (sa place reste vide), ou une autre l'a remplacée. */
+  place(k: number, vide: boolean): void;
+  partir(): Promise<void>;
+  nombre(): number;
+}
+/** Le verre, dans l'image de la loupe (blender/rebond.py) : son centre et son rayon, en part du côté de l'image. */
+const VERRE = 0.3702, RAYON = 0.244;
+/** Ce que le verre grossit, et de combien la carte attrapée sort du rang (en part de la hauteur d'une carte). */
+const ZOOM = 1.28, SORTIE = 0.2;
+/**
+ * La loupe du voleur passe sur des cartes et les montre en plus grand : la vraie main de la victime sur son téléphone, un éventail
+ * de dos pour les autres. Tout se lit sur l'écran à chaque image, donc la scène suit la main si elle se redessine ou se déplace.
+ */
+export function fouiller(racine: HTMLElement, q: Paquet, de: Place, o: { calme: boolean; tete?: HTMLElement; voile?: HTMLElement }): Fouille {
+  const gauche = de.x < racine.clientWidth / 2, H = q.places()[0]?.h ?? 142, R = H * 0.42, D = 235;
+  const verre = h('div', { class: 'rb-loupe__verre', style: { width: R * 2, height: R * 2, left: -R, top: -R } });
+  const cote = R / RAYON, monture = h('i', { class: 'rb-loupe__monture', style: { width: cote, height: cote, left: -VERRE * cote, top: -VERRE * cote, transformOrigin: `${VERRE * 100}% ${VERRE * 100}%`, backgroundImage: fondImage('rebond-loupe') } });
+  const el = h('div', { class: 'rb-loupe', 'aria-hidden': 'true' }, verre, monture);
+  racine.append(el);
+  q.boite.classList.add('rb-fouillee');
+  if (o.tete) { o.tete.classList.add('rb-guetteur'); q.boite.before(o.tete); }
   sfx('vole');
-  const droite = x < 180, bas = y > 250, sx = x + PX, sy = y + PY - HAUT, c = t.cadre();
-  // La nuit remplit la case, et rien que la case (sur un pliant, le chat est juste à côté).
-  const [g, h0, d, b] = c ?? [0, 0, 393, 448], ciel = h('i', { style: { left: g, top: h0 - HAUT, width: d - g, height: b - h0, '--lx': `${sx - g}px`, '--ly': `${sy + HAUT - h0}px` } });
-  const el = h('div', { class: 'rb-nuit', 'aria-hidden': 'true', },
-    ciel,
-    h('span', { class: 'rb-nuit__voleur' + (droite ? '' : ' rb-nuit__voleur--g'), style: { left: sx + (droite ? 30 : -108), top: sy - (bas ? 92 : 26) } }, voleur),
-    h('b', { style: { left: Math.min(240, Math.max(20, sx - 60)), top: Math.min(318, Math.max(18, sy + (bas ? -146 : 66))) } }, 'Hop là…'));
-  t.scene().append(el);
-  return async () => {
-    await jouer(el, [{ opacity: 1 }, { opacity: 0 }], { duration: t.calm() ? 1 : 260 });
-    el.remove();
+
+  let copie: HTMLElement | null = null, modele: Element | null = null, choisie = -1, levee = false, fin = false;
+  let x = de.x, y = de.y, s = 0.2, penche = 0, tx = de.x, avant = performance.now();
+  const t0 = avant, doux = (u: number) => { const v = Math.min(1, Math.max(0, u)); return v * v * (3 - 2 * v); };
+  /** Où va la loupe : d'une carte à l'autre, avec un arrêt sur chacune, et retour. */
+  const vers = (t: number, n: number) => {
+    if (choisie >= 0) return Math.min(choisie, n - 1);
+    if (o.calme || n < 2) return (n - 1) / 2;
+    const k = Math.floor(t / D), v = (k + doux((t / D - k - 0.3) / 0.6)) % (2 * (n - 1)), u = v <= n - 1 ? v : 2 * (n - 1) - v;
+    return gauche ? u : n - 1 - u;
   };
+  const pas = () => {
+    if (fin || !el.isConnected) return;
+    const t = performance.now(), dt = Math.min(50, t - avant), p = q.places(), cs = q.cartes(), n = p.length;
+    avant = t;
+    if (!n) return void requestAnimationFrame(pas);
+    const u = vers(t - t0, n), i = Math.floor(u), j = Math.min(n - 1, i + 1), f = u - i, mix = (a: number, b: number) => a + (b - a) * f;
+    const cx = mix(p[i].x, p[j].x), cy = mix(p[i].y, p[j].y) - H * (levee ? 0.2 + SORTIE : 0.2) - (o.calme ? 0 : Math.sin(t / 210) * H * 0.02), suivi = o.calme ? 1 : 1 - Math.exp(-dt / 72);
+    const x0 = x;
+    x += (cx - x) * suivi;
+    y += (cy - y) * suivi;
+    s += ((levee ? 1.12 : 1) - s) * suivi;
+    penche += (Math.max(-13, Math.min(13, ((x - x0) / (dt || 16)) * 22)) - penche) * Math.min(1, suivi * 1.4);
+    el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) scale(${s.toFixed(3)})`;
+    monture.style.transform = `${gauche ? 'scaleX(-1) ' : ''}rotate(${(gauche ? -penche : penche).toFixed(1)}deg)`;
+    // La carte sous le verre se dresse ; celle qu'on attrape sort du rang.
+    const la = Math.round(u);
+    const marquer = (liste: Element[]) => liste.forEach((c, k) => { c.classList.toggle('rb-vue', k === la && !levee); c.classList.toggle('rb-prise', k === choisie && levee); });
+    // La main s'est redessinée : le verre en reprend une copie.
+    if (modele !== cs[0] || !copie || copie.childElementCount !== q.boite.childElementCount) {
+      modele = cs[0];
+      copie = q.boite.cloneNode(true) as HTMLElement;
+      copie.removeAttribute('role');
+      copie.classList.remove('rb-fouillee');
+      copie.inert = true;
+      copie.querySelectorAll('.pcard--wait').forEach((c) => c.classList.remove('pcard--wait'));
+      verre.replaceChildren(copie);
+    }
+    marquer(cs);
+    marquer([...copie.querySelectorAll(CARTES)]);
+    const b = q.boite.getBoundingClientRect(), r = racine.getBoundingClientRect(), k = b.width / (q.boite.offsetWidth || 1);
+    copie.style.cssText = `position:absolute;left:0;top:0;right:auto;bottom:auto;margin:0;width:${q.boite.offsetWidth}px;height:${q.boite.offsetHeight}px;transform-origin:0 0;transform:translate(${(R - (x - b.left + r.left) * ZOOM).toFixed(1)}px,${(R - (y - b.top + r.top) * ZOOM).toFixed(1)}px) scale(${(k * ZOOM).toFixed(4)})`;
+    // Le voleur suit sa loupe, caché derrière les cartes.
+    if (o.tete) {
+      tx += ((gauche ? -1 : 1) * H * 0.34 + x - tx) * (o.calme ? 1 : 1 - Math.exp(-dt / 150));
+      const bx = (tx - b.left + r.left) / k, by = (Math.min(...p.map((c) => c.y)) - H * 0.5 - b.top + r.top) / k;
+      o.tete.style.left = `${(q.boite.offsetLeft + bx).toFixed(1)}px`;
+      o.tete.style.top = `${(q.boite.offsetTop + by).toFixed(1)}px`;
+    }
+    requestAnimationFrame(pas);
+  };
+  pas();
+  return {
+    nombre: () => q.places().length,
+    parcourir: (presse) => dodo(o.calme ? 500 : presse ? 620 : 420 + D * Math.max(1, q.places().length - 1) + 160),
+    async choisir(k) {
+      choisie = k;
+      await dodo(o.calme ? 150 : 400);
+      levee = true;
+      sfx('carte');
+      const mot = h('b', { class: 'rb-loupe__mot', style: { top: -R * 1.42, fontSize: `${(R * 0.62).toFixed(1)}px` } }, 'Hop là !');
+      el.append(mot);
+      await dodo(o.calme ? 500 : 330);
+      const p = q.places()[k] ?? de;
+      return { ...p, y: p.y - p.h * SORTIE };
+    },
+    place(k, vide) { const c = q.cartes()[k]; if (c) c.style.visibility = vide ? 'hidden' : ''; },
+    async partir() {
+      if (fin) return;
+      fin = true;
+      q.cartes().forEach((c) => c.classList.remove('rb-vue', 'rb-prise'));
+      const ms = o.calme ? 1 : 300;
+      void jouer(o.voile, [{ opacity: 1 }, { opacity: 0 }], { duration: ms }).then(() => o.voile?.remove());
+      void jouer(o.tete, [{ translate: '-50% -78%' }, { translate: '-50% 10%' }], { duration: ms, easing: 'ease-in' }).then(() => { o.tete?.remove(); q.boite.classList.remove('rb-fouillee'); });
+      if (!o.tete) q.boite.classList.remove('rb-fouillee');
+      await jouer(el, [{ transform: el.style.transform, opacity: 1 }, { transform: `translate(${((x + de.x) / 2).toFixed(1)}px,${((y + de.y) / 2 - 30).toFixed(1)}px) scale(.5)`, opacity: 0 }], { duration: ms, easing: 'ease-in' });
+      el.remove();
+    },
+  };
+}
+/** Les cartes d'une boîte fouillée : celles de la main, ou les dos de l'éventail. */
+const CARTES = '.pcard, .pback';
+/** Les cartes d'un autre joueur, de dos, en éventail devant lui. `place` : le centre de l'éventail et la hauteur de ses cartes. */
+export function eventail(racine: HTMLElement, n: number, p: Place, de: Place, calme: boolean): { paquet: Paquet; fermer(): Promise<void> } {
+  const k = p.h / 76, pas = Math.min(54 * k * 0.62, (p.h * 2.3) / Math.max(1, n)), L = pas * (n - 1) + 54 * k, places = Array.from({ length: n }, (_, i): Place => { const m = i - (n - 1) / 2; return { x: p.x + m * pas, y: p.y + Math.abs(m) ** 1.6 * p.h * 0.035, h: p.h, rot: m * 7 }; });
+  const boite = h('div', { class: 'rb-eventail', 'aria-hidden': 'true', style: { left: p.x - L / 2, top: p.y - p.h / 2, width: L, height: p.h } },
+    ...places.map((q) => { const c = cardBack(); c.style.cssText = `left:${(q.x - p.x + L / 2 - 27).toFixed(1)}px;top:${(q.y - p.y + p.h / 2 - 38).toFixed(1)}px;transform:rotate(${q.rot}deg) scale(${k.toFixed(3)})`; return c; }));
+  racine.append(boite);
+  const ferme = { transform: `translate(${(de.x - p.x).toFixed(1)}px,${(de.y - p.y).toFixed(1)}px) scale(.2)`, opacity: 0 };
+  void jouer(boite, [ferme, { transform: 'none', opacity: 1 }], { duration: calme ? 1 : 300, easing: 'cubic-bezier(.25,1.3,.5,1)' });
+  return { paquet: { boite, cartes: () => [...boite.children] as HTMLElement[], places: () => places },
+    async fermer() { await jouer(boite, [{ transform: 'none', opacity: 1 }, ferme], { duration: calme ? 1 : 260, easing: 'ease-in' }); boite.remove(); } };
 }
 
 // ---------- Sosie ----------

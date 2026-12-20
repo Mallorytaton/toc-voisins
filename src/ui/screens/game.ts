@@ -2544,8 +2544,8 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
         if (view.rebond && view.rebond.demande) t = `${NOM_REBOND[view.rebond.demande.c]}…`;
         else if (sceneDe) t = `${NOM_REBOND[sceneDe.c]} !`;
         // Ton perso n'est pas à l'écran : c'est la consigne qui te dit quand tu es le suivant.
-        sub = view.rebond && view.rebond.demande ? 'Les cartes changent de main.' : view.phase === 'play' && nextSeat() === me ? 'Tu joues juste après : prépare ton coup.' : 'Prépare ton prochain coup.';
-        if (sceneDe) { sub = `${joueMot(sceneDe.par)} un Rebondissement.`; ton = familleDe(sceneDe.c).fond === '#3b5bff' ? 'bleu' : familleDe(sceneDe.c).fond === '#ff5433' ? 'rouge' : ''; }
+        sub = view.rebond && view.rebond.demande ? (fouille && view.rebond.demande.a === me ? `${nameOf(view.rebond.demande.par)} fouille dans ta main.` : 'Les cartes changent de main.') : view.phase === 'play' && nextSeat() === me ? 'Tu joues juste après : prépare ton coup.' : 'Prépare ton prochain coup.';
+        if (sceneDe) { sub = sceneDe.c === 'pickpocket' && sceneDe.a === me && !watching ? `${nameOf(sceneDe.par)} fouille dans ta main.` : `${joueMot(sceneDe.par)} un Rebondissement.`; ton = familleDe(sceneDe.c).fond === '#3b5bff' ? 'bleu' : familleDe(sceneDe.c).fond === '#ff5433' ? 'rouge' : ''; }
         else if (view.phase === 'play' && chambard && !(view.rebond && view.rebond.demande)) { sub = chambard.avant; ton = 'bleu'; pastille = chambard.pastille; }
       }
     } else if (rp) {
@@ -3449,6 +3449,23 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
   const passerCartes = (de: number, vers: number, n: number) => {
     if (volOk()) for (let k = 0; k < n; k++) void vol3d.voler({ geste: 'distribuer', ms: 640, delai: k * 70, de: poseChez(de), a: poseChez(vers), fondu: 120 });
   };
+  /** La loupe d'un Pickpocket en cours : en ligne, elle hésite jusqu'à ce que le téléphone visé ait répondu. */
+  let fouille: Rb.Fouille | null = null;
+  const fermerFouille = () => { void fouille?.partir(); fouille = null; };
+  const ouvrirFouille = (e: EvtRebond, prev: GameState): Rb.Fouille => {
+    const de = poseChez(e.par), voile = h('i', { class: 'rb-voile', 'aria-hidden': 'true' });
+    if (isMe(e.a!)) {
+      // C'est ta main qu'on fouille : le plateau s'assombrit, le voleur masqué passe la tête derrière tes cartes.
+      if (!fold) stage.append(voile);
+      const masque = ecrire({ ...lire(avEls[e.par].char), lunettes: choix('lunettes', 'masque'), tLunettes: choix('tLunettes', 'noir') });
+      const paquet: Rb.Paquet = { boite: hand, cartes: () => [...hand.querySelectorAll<HTMLElement>('.pcard')], places: () => { const n = myHand().length; return myHand().map((_, i) => poseMain(i, n)); } };
+      return Rb.fouiller(root, paquet, de, { calme: calm(), voile, tete: h('span', { 'aria-hidden': 'true' }, avatar(masque, avEls[e.par].color, 74, 'malin')) });
+    }
+    // Sinon, ses cartes s'ouvrent de dos, entre son perso et le milieu du plateau.
+    const chez = poseChez(e.a!), [mx, my, k] = ecran(BOARD_X + 180, BOARD_Y + 176), n = Math.max(1, prev.hands[e.a!].length);
+    const ev = Rb.eventail(root, n, { x: chez.x + (mx - chez.x) * 0.62, y: chez.y + (my - chez.y) * 0.62, h: 92 * k }, chez, calm()), f = Rb.fouiller(root, ev.paquet, de, { calme: calm() });
+    return { ...f, partir: async () => { await Promise.all([f.partir(), ev.fermer()]); } };
+  };
   /** La carte dont on joue la scène : la consigne la nomme. */
   let sceneDe: EvtRebond | null = null;
   const sceneRebond = async (e: EvtRebond, prev: GameState, next: GameState) => {
@@ -3492,14 +3509,22 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
         await Rb.fleches(table, ...([e.par, e.a!].map((q): Pt => (isMe(q) ? [180, 338] : auPerso(q))) as [Pt, Pt]));
         break;
       case 'pickpocket': {
-        const masque = ecrire({ ...lire(avEls[e.par].char), lunettes: choix('lunettes', 'masque'), tLunettes: choix('tLunettes', 'noir') });
-        setFlash(e.a!, 'panique', 2600);
+        setFlash(e.a!, 'panique', 3200);
         if (!annonceOk()) { if (!concerne) { passerCartes(e.a!, e.par, 1); passerCartes(e.par, e.a!, 1); } break; }
-        const rallumer = Rb.nuit(table, auPerso(e.a!), avatar(masque, avEls[e.par].color, 78, 'malin'));
-        await sleep(640);
-        if (!concerne) { passerCartes(e.a!, e.par, 1); passerCartes(e.par, e.a!, 1); }
-        await sleep(620);
-        await rallumer();
+        fouille = ouvrirFouille(e, prev);
+        await fouille.parcourir(queue.length > 1);
+        // Pour ceux qui regardent, tout se joue de dos ; les deux joueurs, eux, voient leurs cartes changer de main (croiserMains).
+        if (concerne || disposed) break;
+        const f = fouille, k = Math.floor(Math.random() * f.nombre());
+        fouille = null;
+        const ici = await f.choisir(k);
+        f.place(k, true);
+        if (volOk()) {
+          void vol3d.voler({ geste: 'distribuer', ms: 560, de: ici, a: poseChez(e.par), fondu: 120 });
+          await vol3d.voler({ geste: 'distribuer', ms: 560, delai: 260, de: poseChez(e.par), a: { ...ici, y: ici.y + ici.h * 0.2 } });
+        } else await sleep(300);
+        f.place(k, false);
+        await f.partir();
         break;
       }
       case 'sosie': {
@@ -3551,9 +3576,33 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     const avant = prev.hands[me] ?? [], apres = next.hands[me] ?? [], partent = avant.filter((c) => !apres.includes(c)), arrivent = apres.filter((c) => !avant.includes(c) && c !== '?');
     if (!partent.length && !arrivent.length) return;
     sceneDe = e;
-    const autre = e.par === me ? e.a! : e.par;
-    if (!volOk()) { view = next; render(); await sleep(300); return; }
+    const autre = e.par === me ? e.a! : e.par, f = fouille, vole = e.a === me;
+    fouille = null;
+    // Pickpocket : la loupe s'arrête sur la carte volée, et elle sort du rang.
+    const k = !f ? 0 : vole ? Math.max(0, avant.indexOf(partent[0])) : Math.floor(Math.random() * f.nombre()), prise = f ? await f.choisir(k) : null;
+    if (disposed) return;
+    if (!volOk()) { view = next; render(); await Promise.all([f?.partir(), sleep(300)]); return; }
     arrivent.forEach((c) => enRoute.add(c));
+    if (f && prise) {
+      tap(vole ? 'aie' : 'carte');
+      if (vole) {
+        // La tienne s'en va d'abord, la loupe derrière elle ; la sienne arrive ensuite, et se découvre dans ta main.
+        view = next;
+        render();
+        void sleep(140).then(() => f.partir());
+        await Promise.all([...partent.map((c) => vol3d.voler({ geste: 'donner', carte: c, main: true, ms: 720, de: prise, a: poseChez(autre), fondu: 140 })),
+          ...arrivent.map((c) => vol3d.voler({ geste: 'recevoir', carte: c, main: true, delai: 620, de: poseChez(autre), a: poseMain(apres.indexOf(c), apres.length) }).then(() => { arrivee(c); tap('carte'); }))]);
+        return;
+      }
+      // Tu voles : sa carte file dans ta main, la tienne prend la place vide.
+      f.place(k, true);
+      view = next;
+      render();
+      await Promise.all([...partent.map((c) => vol3d.voler({ geste: 'donner', carte: c, main: true, de: poseMain(avant.indexOf(c), avant.length), a: { ...prise, y: prise.y + prise.h * 0.2 } }).then(() => f.place(k, false))),
+        ...arrivent.map((c) => vol3d.voler({ geste: 'recevoir', carte: c, main: true, delai: 160, de: prise, a: poseMain(apres.indexOf(c), apres.length) }).then(() => { arrivee(c); tap('carte'); }))]);
+      await f.partir();
+      return;
+    }
     sfx('donne');
     const vols = partent.map((c, k) => vol3d.voler({ geste: 'donner', carte: c, main: true, delai: k * 70, de: poseMain(avant.indexOf(c), avant.length), a: poseChez(autre), fondu: 140 }));
     view = next;
@@ -3820,6 +3869,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
   const animate = async (prev: GameState, next: GameState, reset: boolean) => {
     if (reset) {
       enRoute.clear();
+      fermerFouille();
       closeSheet();
       closeVictory();
       view = next;
@@ -3840,6 +3890,8 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     for (const e of cartes) await sceneRebond(e, prev, next);
     if (moved && !cartes.some((e) => e.c === 'quart' || e.c === 'arriere')) await animateMove(prev, next);
     if (!moved && prev.phase === 'play' && next.phase === 'play') await croiserMains(prev, next);
+    // Vol annulé (le téléphone visé n'a pas répondu) : la loupe repart bredouille.
+    if (fouille && !(next.rebond && next.rebond.demande)) fermerFouille();
     sceneDe = null;
     const wasMyTurn = !watching && prev.phase === 'play' && prev.turn === me;
     let opened = false;

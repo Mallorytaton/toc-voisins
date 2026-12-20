@@ -158,7 +158,7 @@ const rebond = (c, o) => async () => {
       st.pawns = st.pawns.map((r) => r.map(() => ({ p: -1, fresh: false })));
       for (const [k, p] of Object.entries(o.pawns)) { const [s, i] = k.split('.').map(Number); st.pawns[s][i] = { p, fresh: false }; }
       const autres = [['9S0', '3C0', '6D0', 'KD0'], ['2C0', '8D0', '5C0', 'QD0'], ['10C0', '3D0', '9D0', '4C0'], ['5D0', '2D0', '8S0', 'JD0'], ['6S0', '3H0', '9C0', 'QC0']];
-      st.hands = st.hands.map((_, s) => (s === par ? o.hand.slice() : s === 0 ? ['7S0', '4H0', '9H0', 'QH0'] : autres[s - 1].slice()));
+      st.hands = st.hands.map((_, s) => (s === par ? o.hand.slice() : s === 0 ? ['7S1', '4H1', '9H1', 'QH1'] : autres[s - 1].slice()));
       st.passed = st.passed.map(() => false);
       st.lastCard = o.milieu ?? '5S0';
       Object.assign(st.rebond, { tenus: st.rebond.tenus.map(() => ''), joue: st.rebond.joue.map(() => false), effets: o.effets ?? [], double: -1 });
@@ -179,7 +179,8 @@ const rebond = (c, o) => async () => {
     await jouer();
   } else if (o.direct) { await carte(o.direct[0]); await wait(600); await jouer(); } else {
     // Un robot la joue : le coup est celui du moteur, choisi ici.
-    await page.evaluate(() => window.__toc.game().robot());
+// (`TOC_CIBLE` : la place qu'il vise avec Mains croisées ou Pickpocket ; 0 : toi.)
+    await page.evaluate((cible) => window.__toc.game().robot(cible), process.env.TOC_CIBLE ? Number(process.env.TOC_CIBLE) : undefined);
   }
   await rafale(o.n ?? 16, 200); if (FILM) await wait(o.fin ?? 700);
   if (o.suite) { await photo('suite'); }
@@ -191,7 +192,7 @@ const SCENES = {
   'rb-treve': rebond('treve', { hand: ['7S0', '4H0', '9H0', 'QH0'], pawns: { '0.0': 27, '0.1': 5, '1.0': 6, '2.0': 18, '3.0': 30 }, n: 20 }),
   'rb-double': rebond('double', { hand: ['7S0', '4H0', '9H0', 'QH0'], pawns: { '0.0': 27, '0.1': 5, '1.0': 6, '2.0': 18 } }),
   'rb-mains': rebond('mains', { hand: ['2S0', '3S0', '2H0', '6H0'], pawns: { '0.0': 27, '1.0': 6, '2.0': 18, '3.0': 30 }, touche: ['qui0'], n: 20 }),
-  'rb-pickpocket': rebond('pickpocket', { hand: ['2S0', '4H0', '9H0', 'QH0'], pawns: { '0.0': 27, '1.0': 6, '2.0': 18, '3.0': 30 }, touche: ['qui1', 'carte0'], n: 22 }),
+  'rb-pickpocket': rebond('pickpocket', { hand: ['2S0', '4H0', '9H0', 'QH0'], pawns: { '0.0': 27, '1.0': 6, '2.0': 18, '3.0': 30 }, touche: ['qui1', 'carte0'], n: 30 }),
   'rb-sosie': rebond('sosie', { hand: ['2S0', '4H0', '9H0', 'QH0'], pawns: { '0.0': 27, '1.0': 6, '2.0': 18 }, milieu: 'AS0', touche: ['carte0'] }),
   'rb-evasion': rebond('evasion', { hand: ['2S0', '4H0', '9H0', 'QH0'], pawns: { '1.0': 6, '2.0': 18, '3.0': 30 }, touche: ['carte0'], n: 22 }),
   'rb-quart': rebond('quart', { hand: ['2S0', '4H0', '9H0', 'QH0'], pawns: { '0.0': 27, '0.1': 5, '1.0': 6, '1.1': 40, '2.0': 18, '3.0': 30, '2.1': 66 }, touche: ['carte0'], n: 24 }),

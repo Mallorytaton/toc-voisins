@@ -103,11 +103,11 @@ python blender/planches_avatar.py T                      # → public/rendus/ava
 
 Sans une image, le dessin d'origine s'affiche à sa place. Après un changement d'images, augmenter le numéro du cache `rendus-1` dans `vite.config.ts`. `node scripts/film.mjs <dossier> boum film` tourne une séquence dans le vrai jeu.
 
-Les Rebondissements ont leurs propres volumes (rocher, drapeau, boomerang, cape) et leurs dessins de cartes :
+Les Rebondissements ont leurs propres volumes (rocher, drapeau, boomerang, cape, loupe) et leurs dessins de cartes :
 
 ```bash
 blender -b --factory-startup --python blender/rebond.py -- T
-python blender/planches_rebond.py T      # → public/rendus/rebond-*-film.webp et src/ui/rebond-data.ts
+python blender/planches_rebond.py T      # → public/rendus/rebond-*-film.webp, rebond-loupe.webp et src/ui/rebond-data.ts
 node scripts/rebond-dessins.mjs          # → public/rendus/rebond-*.webp (serveur lancé avant)
 ```
 

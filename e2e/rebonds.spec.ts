@@ -76,6 +76,8 @@ test('Pickpocket sur un joueur présent : son téléphone répond tout seul, et 
   await hote.page.locator('.rb-cible', { hasText: 'Zoe' }).click();
   await hote.page.locator('.hand .pcard', { hasText: '9' }).click({ force: true });
   await go(hote.page);
+  // La loupe passe sur la main de Zoé, sur son téléphone à elle ; chez Fredo, sur un éventail de dos (le verre en montre une copie).
+  await Promise.all([expect(ami.page.locator('.rb-guetteur')).toHaveCount(1, { timeout: 12_000 }), expect(hote.page.locator('.game > .rb-eventail')).toHaveCount(1, { timeout: 12_000 })]);
   await expect.poll(() => main(f, code, 1).includes('9S0'), { timeout: 10_000 }).toBe(true);
   await expect.poll(() => lire(f, code).rebond.demande ?? '').toBe('');
   expect([...main(f, code, 0), ...main(f, code, 1)].sort()).toEqual(['6H0', '8H0', '9S0', 'KD0', 'QD0']);
@@ -84,6 +86,7 @@ test('Pickpocket sur un joueur présent : son téléphone répond tout seul, et 
   // La carte volée arrive dans la main de Fredo, celle qu'il a laissée dans celle de Zoé.
   await expect(ami.page.locator('.hand [data-carte="9S0"]:not(.pcard--route)')).toHaveCount(1, { timeout: 15_000 });
   await expect(hote.page.locator('.hand .pcard:not(.pcard--route)')).toHaveCount(2, { timeout: 15_000 });
+  for (const p of [hote.page, ami.page]) await expect(p.locator('.rb-loupe, .rb-eventail, .rb-voile, .rb-guetteur, .rb-fouillee')).toHaveCount(0, { timeout: 10_000 });
   await expect(hote.page.locator('.g-hint b')).toContainText('À toi', { timeout: 15_000 });
   expect(f.lecturesRefusees.filter((x) => x.includes('hands'))).toEqual([]);
   // La partie continue avec la carte volée.
@@ -124,6 +127,8 @@ for (const cas of ['parti', 'muet'] as const) test(`Pickpocket sur un téléphon
   if (cas === 'parti') f.ecrire([[`v2/rooms/${code}/presence/uid-Zoe`, false]]);
   await expect.poll(() => lire(f, code).rebond.demande ?? '', { timeout: 25_000 }).toBe('');
   expect([...main(f, code, 0), ...main(f, code, 1)].sort()).toEqual(['6H0', '8H0', '9S0', 'KD0']);
+  // La loupe, qui attendait, est repartie.
+  await expect(hote.page.locator('.rb-loupe, .rb-eventail')).toHaveCount(0, { timeout: 15_000 });
   if (cas === 'muet') {
     expect(main(f, code, 0).sort()).toEqual(['6H0', '9S0']);
     expect(f.lecturesRefusees.filter((x) => x.includes('hands'))).toEqual([]);
@@ -160,7 +165,7 @@ test('Boomerang : la bille qui frappe repart aussi, et la victime découvre une 
   expect(hote.erreurs.concat(ami.erreurs)).toEqual([]);
 });
 
-test('chat ouvert : l’annonce d’une carte et la nuit du voleur ne passent jamais devant', async ({ browser, baseURL }) => {
+test('chat ouvert : l’annonce d’une carte et la loupe du voleur ne passent jamais devant', async ({ browser, baseURL }) => {
   const { f, code, hote, ami } = await partie(browser, baseURL!);
   poser(f, code, { mains: { 0: ['6H0', '9S0'], 1: ['8H0', 'KD0'], 3: ['2C1', '3C1'] }, billes: { '0.0': 4, '1.0': 30 }, tient: { 0: 'pickpocket' } });
   await expect.poll(() => tenue(hote.page), { timeout: 10_000 }).toEqual(['pickpocket', '', '', '']);
@@ -171,7 +176,7 @@ test('chat ouvert : l’annonce d’une carte et la nuit du voleur ne passent ja
   await ami.page.evaluate(() => {
     const w = window as unknown as { __vu: number };
     w.__vu = 0;
-    const regarder = () => { if (document.querySelector('.rb-annonce, .rb-nuit')) w.__vu++; requestAnimationFrame(regarder); };
+    const regarder = () => { if (document.querySelector('.rb-annonce, .rb-loupe')) w.__vu++; requestAnimationFrame(regarder); };
     regarder();
   });
   await jouerCarte(hote.page);
