@@ -448,7 +448,7 @@ html.in-game, html.in-game body { overflow: hidden; height: 100%; min-height: 0;
 .hand .pcard[aria-pressed='true'] .pcard__badge { background: var(--jaune); }
 /* La donne : la carte part du paquet, dos visible, et se retourne au-dessus de la main */
 .hand .pcard--deal { animation: tocDonne .52s var(--dt, 0ms) cubic-bezier(.25, .7, .3, 1) both; }
-.hand .pcard--deal::after { content: 'TOC'; pointer-events: none; position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; background: var(--rouge); color: #fff; font: 400 30px/1 var(--fx); letter-spacing: .04em; text-shadow: 0 3px 0 var(--ink); box-shadow: inset 0 0 0 5px var(--rouge), inset 0 0 0 8px #fff; animation: tocDos .52s var(--dt, 0ms) linear both; }
+.hand .pcard--deal::after { content: ''; pointer-events: none; position: absolute; inset: 0; z-index: 3; background: url('/rendus/logo.webp') center / 71px auto no-repeat var(--rouge); box-shadow: inset 0 0 0 5px var(--rouge), inset 0 0 0 8px #fff; animation: tocDos .52s var(--dt, 0ms) linear both; }
 @keyframes tocDonne {
   0% { translate: var(--dx, -30px) var(--dy, -380px); scale: .46; opacity: 0; } 4% { opacity: 1; }
   50% { translate: calc(var(--dx, 0px) * .22) calc(var(--dy, -380px) * .16 - 26px); scale: 1.02; animation-timing-function: ease-in; }
@@ -652,7 +652,7 @@ html.in-game, html.in-game body { overflow: hidden; height: 100%; min-height: 0;
 .planche__kicker { font: 900 9.5px/1 var(--text); letter-spacing: .1em; text-transform: uppercase; }
 .planche__title { font: 400 27px/1 var(--fx); letter-spacing: .03em; color: var(--rouge-txt); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .planche__head { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; }
-.planche__logo { font: 400 21px/1 var(--fx); letter-spacing: .04em; flex: none; }
+.planche__head > .logo { margin: -3px 0; }
 .planche__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .planche__foot { font: 900 10px/1 var(--text); letter-spacing: .08em; text-transform: uppercase; }
 .case { position: relative; height: 132px; border: 3px solid var(--ink); border-radius: 6px; background: var(--kc, var(--bleu)); overflow: hidden; display: flex; flex-direction: column; align-items: flex-start; padding: 5px; }

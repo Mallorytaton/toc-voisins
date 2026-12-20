@@ -2,6 +2,7 @@
 import { h } from '../dom';
 import { ROUTES, go } from '../nav';
 import { COL, cardLook, type CardOptions, type CharId, type ColorName } from './data';
+import { LOGO_RATIO, urlRendu } from '../rendus';
 import { type Humeur, perso } from './perso';
 
 type Css = Record<string, string | number>;
@@ -93,7 +94,12 @@ export function playingCard(card: string, o: CardViewOpts = {}): HTMLElement {
 
 /** Dos de carte rouge « TOC » (pioche). */
 export function cardBack(): HTMLElement {
-  return h('div', { class: 'pback', 'aria-hidden': 'true' }, h('span', null, 'TOC'));
+  return h('div', { class: 'pback', 'aria-hidden': 'true' }, h('span', null, logo(39, '')));
+}
+
+/** Le logo du jeu, le même que sur l'icône de l'app : « TOC », une bille à la place du O (scripts/icones.ts). alt '' : simple décor. */
+export function logo(w = 300, alt = 'TOC'): HTMLElement {
+  return h('img', { class: 'logo', src: urlRendu('logo'), alt, width: w, height: Math.round(w * LOGO_RATIO), draggable: 'false' });
 }
 
 /** Deux pastilles qui se chevauchent : les couleurs d'une équipe. */

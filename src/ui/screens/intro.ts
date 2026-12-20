@@ -5,18 +5,13 @@ import { googleThenGo } from './account';
 import { DEMO } from '../demo';
 import { h } from '../dom';
 import { CHARS, COL, COLOR_NAMES, type CharId, type ColorName } from '../kit/data';
-import { ICONS, avatar, backButton, bille, button, icon, playingCard } from '../kit/kit';
+import { ICONS, avatar, backButton, bille, button, icon, logo, playingCard } from '../kit/kit';
 import type { Humeur } from '../kit/perso';
 import { EXEMPLE, ecrire, estRecette } from '../kit/recette';
 import { brouillon } from './atelier';
 import { ROUTES, go, takeLink } from '../nav';
 import { burstEl } from '../planche';
 import { openBoardJoin } from '../table-invite';
-
-/** Le logo du jeu, le même que sur l'icône de l'app : « TOC », une bille à la place du O (scripts/icones.ts). */
-export function logo(w = 300) {
-  return h('img', { class: 'logo', src: `${import.meta.env.BASE_URL}rendus/logo.webp`, alt: 'TOC', width: w, height: Math.round((w * 744) / 1004) });
-}
 
 /** Un perso posé dans le décor (il flotte doucement). */
 function extra(char: CharId, color: ColorName, humeur: Humeur, size: number, style: Record<string, string | number>, flip = false) {

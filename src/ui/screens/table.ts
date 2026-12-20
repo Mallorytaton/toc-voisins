@@ -3,12 +3,11 @@
 // La tablette suit la salle sans y prendre de place (RoomSession.watch) et n'a pas besoin de perso.
 import { RoomSession } from '../../net/session';
 import { h } from '../dom';
-import { avatar, button } from '../kit/kit';
+import { avatar, button, logo } from '../kit/kit';
 import { ROUTES, go } from '../nav';
 import { unlockAudio } from '../sound';
 import { keepScreenOn } from '../keep-awake';
 import { gameScreen } from './game';
-import { logo } from './intro';
 
 export function tableScreen(code: string): { el: HTMLElement; cleanup: () => void } {
   const el = h('div', { class: 'table-screen' });

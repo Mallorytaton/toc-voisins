@@ -5,7 +5,9 @@ import { burstPath } from './board/fx';
 import { h } from './dom';
 import { COL, type CharId, type ColorName } from './kit/data';
 import { portrait } from './kit/avatar3d';
+import { logo } from './kit/kit';
 import { type Humeur, perso, persoSvg } from './kit/perso';
+import { LOGO_RATIO, charger } from './rendus';
 
 export interface PlancheActor { char: CharId; color: ColorName; humeur: Humeur }
 export interface PlancheCase {
@@ -97,7 +99,7 @@ export function plancheEl(p: Planche): HTMLElement {
     h('div', { class: 'planche__head' },
       h('div', { style: { minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 } },
         h('span', { class: 'planche__kicker' }, p.kicker), h('span', { class: 'planche__title' }, p.story)),
-      h('span', { class: 'planche__logo' }, 'TOC !')),
+      logo(56, '')),
     cases.length ? h('div', { class: 'planche__grid' }, ...cases) : null,
     fin,
     h('span', { class: 'planche__foot' }, p.foot),
@@ -281,7 +283,9 @@ export async function plancheImage(p: Planche): Promise<Blob | null> {
   box(PX, PY, PW, PH, 26, '#fffdf6', 8, 14);
   text(p.kicker.toUpperCase(), PX + 34, PY + 46, `900 25px ${TXT}`, { max: PW - 68 });
   text(p.story.toUpperCase(), PX + 32, PY + 126, `400 64px ${FX}`, { fill: '#c4311a', max: PW - 220 });
-  text('TOC !', PX + PW - 34, PY + 122, `400 52px ${FX}`, { align: 'right' });
+  const signe = await charger('logo');
+  if (signe) x.drawImage(signe, PX + PW - 32 - 140, PY + 26, 140, 140 * LOGO_RATIO);
+  else text('TOC !', PX + PW - 34, PY + 122, `400 52px ${FX}`, { align: 'right' });
 
   const GX = PX + 28, GW = PW - 56, bgs = caseBgs(p);
   let gy = PY + 152;

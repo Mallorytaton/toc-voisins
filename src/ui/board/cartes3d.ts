@@ -5,7 +5,7 @@
 import { h } from '../dom';
 import { cardLook } from '../kit/data';
 import { suitPath } from '../kit/kit';
-import { calme } from '../rendus';
+import { LOGO_RATIO, calme, charger, image } from '../rendus';
 import { GESTES, GRILLE } from './cartes-data';
 
 export type Geste = 'poser' | 'abattre' | 'donner' | 'recevoir' | 'jeter' | 'distribuer';
@@ -57,11 +57,16 @@ function dessiner(carte: string | null, main: boolean): HTMLCanvasElement {
     x.lineWidth = 2.4;
     x.strokeStyle = '#fff';
     x.stroke();
+    const logo = image('logo'), w = 67;
+    if (logo) {
+      x.imageSmoothingQuality = 'high';
+      x.drawImage(logo, (L - w) / 2, (H - w * LOGO_RATIO) / 2, w, w * LOGO_RATIO);
+      return c;
+    }
+    // Le logo n'est pas encore arrivé : son nom, en attendant.
     x.font = '400 33px Bangers, Impact, sans-serif';
     x.textAlign = 'center';
     x.textBaseline = 'middle';
-    x.fillStyle = ENCRE;
-    x.fillText('TOC', L / 2 + 1, H / 2 + 4);
     x.fillStyle = '#fff';
     x.fillText('TOC', L / 2, H / 2 + 1);
     return c;
@@ -144,9 +149,11 @@ export function cartes3d(hote: HTMLElement, dessus = ''): Cartes3d {
   gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
   gl.depthFunc(gl.LEQUAL);
 
+  void charger('logo');
   const textures = new Map<string, WebGLTexture>();
   const texture = (carte: string | null, main = false) => {
-    const cle = `${carte}|${main}`;
+    // Le dos se redessine une fois, quand le logo arrive.
+    const cle = `${carte}|${main}` + (carte || image('logo') ? '' : '|attente');
     let t = textures.get(cle);
     if (!t) {
       // Une trentaine de cartes au plus : largement une donne, sans encombrer la mémoire du téléphone.

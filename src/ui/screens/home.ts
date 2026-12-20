@@ -16,7 +16,7 @@ import { soireeLabel } from './league';
 import { DEMO, DEMO_FRIENDS, DEMO_LEAGUE, DEMO_RANKS, DEMO_TABLE, DEMO_UID, type Friend } from '../demo';
 import { type CharId, type ColorName, TEAM_BG, TEAM_INK, TEAM_NAMES } from '../kit/data';
 import { deNom, h, toast } from '../dom';
-import { ICONS, avatar, bille, billeSkin, button, icon, tabbar } from '../kit/kit';
+import { ICONS, avatar, bille, billeSkin, button, icon, logo, tabbar } from '../kit/kit';
 import { bille3d } from '../rendus';
 import { taBille } from '../compagnon';
 import { ROUTES, go } from '../nav';
@@ -85,7 +85,7 @@ export function homeScreen(o: { wide?: boolean } = {}): { el: HTMLElement; clean
   const tokensBtn = h('button', { class: 'tokens', type: 'button', 'aria-label': `${p.tokens} pièces · ouvrir le kiosque`, onclick: () => go('/boutique') }, h('i'), h('span', null, fmt(p.tokens)));
   const meBtn = h('button', { class: 'une-me', type: 'button', 'aria-label': `Ta fiche de héros, niveau ${level}`, onclick: () => go('/joueur/moi') },
     avatar(p.char, p.color, 52), h('span', { class: 'badge-count' }, level));
-  const head = h('div', { class: 'une-head' }, h('span', { class: 'une-logo', 'aria-hidden': 'true' }, 'TOC !'), ...(o.wide ? [] : [tokensBtn, meBtn]));
+  const head = h('div', { class: 'une-head' }, h('span', { class: 'une-logo' }, logo(88)), ...(o.wide ? [] : [tokensBtn, meBtn]));
 
   // ---------- Nouvelle partie, rejoindre ----------
   const sheet = (title: string, ...kids: (HTMLElement | null | false)[]) => {
@@ -380,7 +380,7 @@ export function homeScreen(o: { wide?: boolean } = {}): { el: HTMLElement; clean
     const suite = h('div', { class: 'une2__suite', hidden: true });
     let marks = signets('home');
     sp.left.append(
-      h('div', { class: 'une2__tete' }, h('span', { class: 'une-logo', 'aria-hidden': 'true' }, 'TOC !'), h('span', { class: 'tag tag--dark' }, 'Le sommaire')),
+      h('div', { class: 'une2__tete' }, h('span', { class: 'une-logo' }, logo(88)), h('span', { class: 'tag tag--dark' }, 'Le sommaire')),
       h('div', { class: 'livre__corps' }, cover, suite, others,
         h('button', { class: 'livre__go', type: 'button', onclick: openNew }, 'Nouvelle partie'),
         h('div', { class: 'livre__duo' },

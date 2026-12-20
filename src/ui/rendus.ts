@@ -7,7 +7,10 @@ import { FEUILLES as DU_JEU, MOTS } from './rendus-data';
 /** Toutes les planches animées : celles du jeu, et celles des cartes Rebondissement. */
 export const FEUILLES = { ...DU_JEU, ...FEUILLES_REBOND };
 export type Feuille = keyof typeof FEUILLES;
-const url = (nom: string) => `${import.meta.env.BASE_URL}rendus/${nom}.webp`;
+/** La hauteur du logo (rendus/logo.webp) pour une largeur de 1. */
+export const LOGO_RATIO = 744 / 1004;
+/** L'adresse d'une image de public/rendus. */
+export const urlRendu = (nom: string) => `${import.meta.env.BASE_URL}rendus/${nom}.webp`;
 const enCours = new Map<string, Promise<HTMLImageElement | null>>();
 const pretes = new Map<string, HTMLImageElement>();
 
@@ -19,7 +22,7 @@ export function charger(nom: string): Promise<HTMLImageElement | null> {
       const im = new Image();
       im.onload = () => { pretes.set(nom, im); ok(im); };
       im.onerror = () => { enCours.delete(nom); ok(null); };
-      im.src = url(nom);
+      im.src = urlRendu(nom);
     });
     enCours.set(nom, p);
   }
@@ -29,11 +32,11 @@ export function charger(nom: string): Promise<HTMLImageElement | null> {
 export const image = (nom: string) => pretes.get(nom) ?? null;
 /** Charge plusieurs images ; vrai quand elles sont toutes là. */
 export const prets = async (...noms: string[]) => (await Promise.all(noms.map(charger))).every(Boolean);
-export const fondImage = (nom: string) => `url("${url(nom)}")`;
+export const fondImage = (nom: string) => `url("${urlRendu(nom)}")`;
 
 /** Ce qu'il faut pour une partie, chargé d'avance (dès l'accueil) : le plateau ne change pas de tête une fois la partie lancée. */
 export function prechargerPartie() {
-  for (const n of ['plateau4-assis', 'bille-lumiere', 'motif-classique', 'poussiere', 'etoile', 'confetti', 'explosion', 'ecrase-a', 'ecrase-b', 'ecrase-e', 'coupe', 'plateau6-assis']) void charger(n);
+  for (const n of ['plateau4-assis', 'bille-lumiere', 'motif-classique', 'poussiere', 'etoile', 'confetti', 'explosion', 'ecrase-a', 'ecrase-b', 'ecrase-e', 'coupe', 'plateau6-assis', 'logo']) void charger(n);
   void chargerMot('boum');
   void chargerMot('victoire');
 }

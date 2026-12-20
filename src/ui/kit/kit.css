@@ -250,7 +250,7 @@
 .pback::before { content: ''; position: absolute; left: 3px; top: 4px; width: 100%; height: 100%; border-radius: 9px; background: var(--ink); }
 .pback > span {
   position: absolute; inset: 0; border: 2.5px solid var(--ink); border-radius: 9px; background: var(--rouge);
-  display: flex; align-items: center; justify-content: center; font: 400 17px/1 var(--fx); letter-spacing: .04em; color: #fff; text-shadow: 0 2px 0 var(--ink);
+  display: flex; align-items: center; justify-content: center;
   box-shadow: inset 0 0 0 3px var(--rouge), inset 0 0 0 5px #fff;
 }
 
