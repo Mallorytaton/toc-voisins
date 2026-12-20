@@ -122,14 +122,14 @@ html.in-game, html.in-game body { overflow: hidden; height: 100%; min-height: 0;
 .board__slab, .board__deck { position: absolute; inset: 0; pointer-events: none; }
 .board__slab > i, .board__deck > i {
   position: absolute; inset: 0; transform-origin: 50% 50%;
-  transform: perspective(var(--dist)) rotateY(var(--yaw)) rotateX(var(--pitch)) scale(var(--k)) translateZ(calc(var(--j) * -1px));
+  transform: perspective(var(--dist)) rotateY(var(--yaw)) rotateX(var(--pitch)) scale(var(--k)) translateZ(calc(var(--j) * -1px)) rotateZ(var(--tour, 0deg));
   transition: transform .7s cubic-bezier(.3, .8, .3, 1);
 }
 .board__slab > i { border-radius: 40px; background: #c8762b; }
 .board__slab > .board__slab-encre { inset: -3px; border-radius: 43px; background: var(--ink); }
 .board__slab > .board__slab-ombre {
   inset: -3px; border-radius: 43px; background: rgba(22, 19, 31, .3);
-  transform: perspective(var(--dist)) rotateY(var(--yaw)) rotateX(var(--pitch)) scale(var(--k)) translateZ(calc(var(--j) * -1px)) translate(7px, 21px);
+  transform: perspective(var(--dist)) rotateY(var(--yaw)) rotateX(var(--pitch)) scale(var(--k)) translateZ(calc(var(--j) * -1px)) translate(7px, 21px) rotateZ(var(--tour, 0deg));
 }
 .board--painted .board__slab > i { border-radius: 8px; background: #a0703f; }
 .board--painted .board__slab > .board__slab-encre { border-radius: 11px; background: var(--ink); }

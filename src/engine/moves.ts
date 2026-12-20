@@ -1,16 +1,10 @@
 import {
-  PAWNS_PER_SEAT, HOME_SIZE, Pawns, clonePawns, controlledSeat, homeEntry, homeIndex, inBase, inHome,
-  isBlocker, occupant, onTrack, progressAt, sameRef, squareOf, startSq, stepForward, trackLen,
+  PAWNS_PER_SEAT, HOME_SIZE, clonePawns, controlledSeat, homeEntry, homeIndex, inBase, inHome,
+  isBlocker, occupant, onTrack, progressAt, sameRef, squareOf, startSq, stepForward, teamOf, trackLen,
 } from './board';
 import { RANKS, rankOf } from './cards';
-import type { Card, GameState, Move, PawnRef, Rank, SevenPart, Variants } from './types';
-
-/** Contexte de travail mutable : on clone les pions avant chaque essai. */
-export interface Ctx {
-  n: number;
-  v: Variants;
-  pawns: Pawns;
-}
+import { type Ctx, contexte, enArriere, enQuart, placeJouee, prenable, rentrees } from './effets';
+import type { Card, GameState, Move, PawnRef, Rank, SevenPart } from './types';
 
 interface Walk {
   p: number;
@@ -37,6 +31,8 @@ export function walkForward(ctx: Ctx, ref: PawnRef, k: number, lap = false): Wal
       const sq = squareOf(n, ref.s, np);
       const occ = occupant(n, pawns, sq, ref);
       if (occ && isBlocker(v, pawns[occ.s][occ.i])) return null;
+      // Un rocher adverse (Barrage) : on ne le franchit pas, on ne s'y pose pas.
+      if (ctx.x?.rocs.includes(sq)) return null;
       if (step < k) passed.push(sq);
     } else {
       const h = homeIndex(n, np);
@@ -71,6 +67,7 @@ export function walkBackward(ctx: Ctx, ref: PawnRef, k: number): Walk | null {
       const sq = squareOf(n, ref.s, np);
       const occ = occupant(n, pawns, sq, ref);
       if (occ && isBlocker(v, pawns[occ.s][occ.i])) return null;
+      if (ctx.x?.rocs.includes(sq)) return null;
       if (step < k) passed.push(sq);
     }
     p = np;
@@ -83,12 +80,13 @@ function sendToBase(ctx: Ctx, ref: PawnRef, caps: PawnRef[]) {
   caps.push(ref);
 }
 
-function landOn(ctx: Ctx, ref: PawnRef, w: Walk, caps: PawnRef[]) {
+/** Pose la bille et renvoie celle qui s'y trouvait ; faux si elle ne peut pas être prise (trêve, cape). */
+function landOn(ctx: Ctx, ref: PawnRef, w: Walk, caps: PawnRef[]): boolean {
+  const occ = w.land >= 0 ? occupant(ctx.n, ctx.pawns, w.land, ref) : null;
+  if (occ && !prenable(ctx, occ)) return false;
   ctx.pawns[ref.s][ref.i] = { p: w.p, fresh: false };
-  if (w.land >= 0) {
-    const occ = occupant(ctx.n, ctx.pawns, w.land, ref);
-    if (occ) sendToBase(ctx, occ, caps);
-  }
+  if (occ) sendToBase(ctx, occ, caps);
+  return true;
 }
 
 /** Sort un pion de la base de `owner`. Retourne les pions pris, ou null. */
@@ -97,7 +95,8 @@ export function doExit(ctx: Ctx, owner: number, i: number): PawnRef[] | null {
   if (!inBase(pw.p)) return null;
   const sq = startSq(owner);
   const occ = occupant(ctx.n, ctx.pawns, sq);
-  if (occ && isBlocker(ctx.v, ctx.pawns[occ.s][occ.i])) return null;
+  if (occ && (isBlocker(ctx.v, ctx.pawns[occ.s][occ.i]) || !prenable(ctx, occ))) return null;
+  if (ctx.x?.rocs.includes(sq)) return null;
   const caps: PawnRef[] = [];
   if (occ) sendToBase(ctx, occ, caps);
   ctx.pawns[owner][i] = { p: 0, fresh: true };
@@ -121,14 +120,13 @@ export function doStep(ctx: Ctx, ref: PawnRef, steps: number, lap = false): Pawn
   const w = steps > 0 ? walkForward(ctx, ref, steps, lap) : walkBackward(ctx, ref, -steps);
   if (!w) return null;
   const caps: PawnRef[] = [];
-  landOn(ctx, ref, w, caps);
-  return caps;
+  return landOn(ctx, ref, w, caps) ? caps : null;
 }
 
 /** Bille qu'on peut viser avec le Valet : sur le parcours, et pas protégée sur son départ. */
 function swappable(ctx: Ctx, r: PawnRef) {
   const pw = ctx.pawns[r.s][r.i];
-  return onTrack(ctx.n, pw.p) && !isBlocker(ctx.v, pw);
+  return onTrack(ctx.n, pw.p) && !isBlocker(ctx.v, pw) && !ctx.x?.capes.some((c) => sameRef(c, r));
 }
 
 /** Sa propre bille, celle qui échange : il suffit qu'elle soit sur le parcours, même tout juste sortie. */
@@ -152,11 +150,11 @@ function sevenPart(ctx: Ctx, ref: PawnRef, k: number, lap = false): PawnRef[] | 
   if (!ctx.v.sevenNoPassCapture) {
     for (const sq of w.passed) {
       const occ = occupant(ctx.n, ctx.pawns, sq, ref);
+      if (occ && !prenable(ctx, occ)) return null;
       if (occ) sendToBase(ctx, occ, caps);
     }
   }
-  landOn(ctx, ref, w, caps);
-  return caps;
+  return landOn(ctx, ref, w, caps) ? caps : null;
 }
 
 /** Applique une partie du 7 (aperçu pendant la répartition). Ne vérifie pas le total. */
@@ -167,6 +165,8 @@ export function applySevenPrefix(ctx: Ctx, seat: number, parts: SevenPart[]): Pa
     const cs = controlledSeat(ctx.n, ctx.pawns, seat);
     const key = part.pawn.s + ':' + part.pawn.i;
     if (part.pawn.s !== cs || used.has(key) || part.steps < 1) return null;
+    // Quart de tour : les billes rentrées du voisin ne bougent pas, et on ne leur fait pas refaire un tour.
+    if (ctx.x?.quart && (part.lap || inHome(ctx.n, ctx.pawns[cs][part.pawn.i].p))) return null;
     used.add(key);
     const c = sevenPart(ctx, part.pawn, part.steps, !!part.lap);
     if (!c) return null;
@@ -195,7 +195,7 @@ export function sevenSplits(ctx0: Ctx, seat: number, cap = SEVEN_CAP, laps = tru
     const cs = controlledSeat(ctx.n, ctx.pawns, seat);
     for (let i = 0; i < PAWNS_PER_SEAT; i++) {
       const key = cs + ':' + i;
-      if (used.includes(key) || inBase(ctx.pawns[cs][i].p)) continue;
+      if (used.includes(key) || inBase(ctx.pawns[cs][i].p) || (ctx.x?.quart && inHome(ctx.n, ctx.pawns[cs][i].p))) continue;
       // Règle de base : le 7 se partage entre deux pions au plus.
       if (!ctx.v.sevenAnyPawns && used.length >= 2) continue;
       const ref = { s: cs, i };
@@ -210,8 +210,9 @@ export function sevenSplits(ctx0: Ctx, seat: number, cap = SEVEN_CAP, laps = tru
           rec(c2, remaining - k, [...used, key], [...parts, lap ? { pawn: ref, steps: k, lap: true } : { pawn: ref, steps: k }]);
           if (out.length >= cap) return;
         }
-        // Si k pas sont impossibles (des deux façons), k+1 le sont aussi (même chemin, plus long).
-        if (!any) break;
+        // Si k pas sont impossibles (des deux façons), k+1 le sont aussi (même chemin, plus long). Sauf pendant une trêve ou
+        // sous une cape : on ne s'arrête pas sur cette bille, mais on peut la dépasser.
+        if (!any && !ctx.x) break;
       }
     }
   };
@@ -229,26 +230,40 @@ const FORWARD: Partial<Record<Rank, number>> = {
   A: 1, '2': 2, '3': 3, '5': 5, '6': 6, '8': 8, '9': 9, '10': 10, Q: 12, K: 13,
 };
 
-function ctxOf(st: GameState): Ctx {
-  return { n: st.n, v: st.variants, pawns: st.pawns };
-}
-
 /**
  * Coups possibles pour une valeur de carte donnée (sans tenir compte de la carte physique).
  * laps : compter aussi les coups jamais obligatoires (dépasser sa maison pour refaire un tour,
  * ressortir de sa maison avec le 4).
  */
 export function movesForRank(st: GameState, seat: number, rank: Rank, cap?: number, laps = true): MoveTpl[] {
-  const ctx = ctxOf(st);
   const { n, variants: v } = st;
-  const cs = controlledSeat(n, st.pawns, seat);
+  const ctx = contexte(st);
+  // Quart de tour : on joue les billes du voisin de gauche, sans toucher aux rentrées ni leur faire refaire un tour.
+  const quart = seat === st.turn && enQuart(st), acteur = quart ? placeJouee(st) : seat;
+  if (quart) laps = false;
+  const cs = controlledSeat(n, st.pawns, acteur);
   const out: MoveTpl[] = [];
-  const tryCtx = (): Ctx => ({ n, v, pawns: clonePawns(st.pawns) });
+  const fige = (r: PawnRef) => quart && inHome(n, st.pawns[r.s][r.i].p);
+  const tryCtx = (): Ctx => ({ ...ctx, pawns: clonePawns(st.pawns) });
+  /** Le coup se joue-t-il vraiment ? (une trêve ou une cape interdit de s'arrêter sur une bille) */
+  const joue = (ref: PawnRef, k: number, lap = false) => (ctx.x ? !!doStep(tryCtx(), ref, k, lap) : !!(k > 0 ? walkForward(ctx, ref, k, lap) : walkBackward(ctx, ref, -k)));
   const forwardMoves = (ref: PawnRef, k: number) => {
-    if (walkForward(ctx, ref, k)) out.push({ kind: 'step', pawn: ref, steps: k });
+    if (fige(ref)) return;
+    if (joue(ref, k)) out.push({ kind: 'step', pawn: ref, steps: k });
     // Devant sa maison, la bille peut aussi la dépasser et refaire un tour (au choix du joueur).
-    if (laps && crossesEntry(n, st.pawns[ref.s][ref.i].p, k) && walkForward(ctx, ref, k, true)) out.push({ kind: 'step', pawn: ref, steps: k, lap: true });
+    if (laps && crossesEntry(n, st.pawns[ref.s][ref.i].p, k) && joue(ref, k, true)) out.push({ kind: 'step', pawn: ref, steps: k, lap: true });
   };
+  /** Marche arrière : la carte fait reculer une bille du parcours (celles en maison ne bougent pas). */
+  const reculer = (ref: PawnRef, k: number) => {
+    if (onTrack(n, st.pawns[ref.s][ref.i].p) && joue(ref, -k)) out.push({ kind: 'step', pawn: ref, steps: -k });
+  };
+  const arriere = seat === st.turn && enArriere(st) && RECULE[rank];
+  if (arriere) {
+    // Le 5 des autres (variante) et le 7 reculent aussi, d'une seule bille ; le 4 recule déjà.
+    const places = rank === '5' && v.fiveOthers ? Array.from({ length: n }, (_, s) => s).filter((s) => s !== acteur) : [cs];
+    for (const s of places) for (let i = 0; i < PAWNS_PER_SEAT; i++) reculer({ s, i }, arriere);
+    return quart ? out.filter((m) => !finit(st, ctx, acteur, m)) : out;
+  }
 
   if (rank === 'A' || rank === 'K') {
     const i = st.pawns[cs].findIndex((pw) => inBase(pw.p));
@@ -261,10 +276,10 @@ export function movesForRank(st: GameState, seat: number, rank: Rank, cap?: numb
   if (rank === 'K' && !v.kingThirteen) forward = undefined;
   if (rank === '5' && v.fiveOthers) {
     for (let s = 0; s < n; s++) {
-      if (s === seat) continue;
+      if (s === acteur) continue;
       for (let i = 0; i < PAWNS_PER_SEAT; i++) forwardMoves({ s, i }, 5);
     }
-    return out;
+    return quart ? out.filter((m) => !finit(st, ctx, acteur, m)) : out;
   }
   if (forward) {
     for (let i = 0; i < PAWNS_PER_SEAT; i++) forwardMoves({ s: cs, i }, forward);
@@ -273,7 +288,7 @@ export function movesForRank(st: GameState, seat: number, rank: Rank, cap?: numb
     for (let i = 0; i < PAWNS_PER_SEAT; i++) {
       // Une bille en maison peut aussi en ressortir à reculons.
       if (!laps && inHome(n, st.pawns[cs][i].p)) continue;
-      if (walkBackward(ctx, { s: cs, i }, 4)) out.push({ kind: 'step', pawn: { s: cs, i }, steps: -4 });
+      if (joue({ s: cs, i }, -4)) out.push({ kind: 'step', pawn: { s: cs, i }, steps: -4 });
     }
   }
   if (rank === 'J' && !v.jackEleven) {
@@ -289,14 +304,27 @@ export function movesForRank(st: GameState, seat: number, rank: Rank, cap?: numb
     }
   }
   if (rank === '7') {
-    for (const parts of sevenSplits(ctx, seat, cap, laps)) out.push({ kind: 'seven', parts });
+    for (const parts of sevenSplits(ctx, acteur, quart ? undefined : cap, laps)) out.push({ kind: 'seven', parts });
   }
-  return out;
+  return quart ? out.filter((m) => !finit(st, ctx, acteur, m)) : out;
+}
+
+/** Ce que reculent les cartes pendant une Marche arrière. */
+export const RECULE: Partial<Record<Rank, number>> = { '2': 2, '3': 3, '4': 4, '5': 5, '6': 6, '7': 7, '8': 8, '9': 9, '10': 10 };
+
+/** Quart de tour : on ne fait pas gagner les autres à leur place (le coup qui rentrerait leur dernière bille n'existe pas). */
+function finit(st: GameState, ctx: Ctx, acteur: number, m: MoveTpl): boolean {
+  const { n } = st, t = teamOf(n, acteur);
+  if (rentrees(n, st.pawns, t) < 2 * HOME_SIZE - 2) return false;
+  const c: Ctx = { ...ctx, pawns: clonePawns(st.pawns) };
+  if (m.kind === 'step') doStep(c, m.pawn, m.steps, !!m.lap);
+  else if (m.kind === 'seven') doSeven(c, acteur, m.parts);
+  return rentrees(n, c.pawns, t) === 2 * HOME_SIZE;
 }
 
 /** Liste des coups légaux du joueur dont c'est le tour. */
 export function legalMoves(st: GameState): Move[] {
-  if (st.phase !== 'play') return [];
+  if (st.phase !== 'play' || (st.rebond && st.rebond.demande)) return [];
   const seat = st.turn;
   const hand = st.hands[seat];
   const cache = new Map<Rank, MoveTpl[]>();
@@ -339,7 +367,7 @@ export const isRescue = (m: Move): m is Extract<Move, { kind: 'exit' }> & { pair
  * deux cartes pour sortir une bille. Retourne la bille qui sortirait, ou null si la règle ne s'applique pas.
  */
 export function rescuePawn(st: GameState): PawnRef | null {
-  if (!st.variants.rescueExit || st.phase !== 'play') return null;
+  if (!st.variants.rescueExit || st.phase !== 'play' || enQuart(st)) return null;
   const seat = st.turn;
   const hand = st.hands[seat];
   if ((st.stuck?.[seat] ?? 0) < RESCUE_AFTER || hand.length < 2) return null;
@@ -347,13 +375,18 @@ export function rescuePawn(st: GameState): PawnRef | null {
   const cs = controlledSeat(st.n, st.pawns, seat);
   if (hasPawnOut(st, cs)) return null;
   const i = st.pawns[cs].findIndex((pw) => inBase(pw.p));
-  if (i < 0 || !doExit({ n: st.n, v: st.variants, pawns: clonePawns(st.pawns) }, cs, i)) return null;
+  if (i < 0 || !doExit(contexte(st, true), cs, i)) return null;
   return { s: cs, i };
 }
 
-/** Défausse faute de coup : toute la main, ou une carte au choix (variante discardOne). */
+/** Un Rebondissement en cours empêche de jouer (quart de tour, trêve, rocher…) : on n'y perd jamais toute sa main. */
+export const gene = (st: GameState) => !!st.rebond && st.rebond.effets.length > 0 && (enQuart(st) || hasPlayableCard({ ...st, rebond: { ...st.rebond, effets: [] } }));
+/** Sans coup possible, ne jette-t-on qu'une carte ? (variante discardOne, ou gêné par un Rebondissement) */
+export const defausseUne = (st: GameState) => st.variants.discardOne || gene(st);
+
+/** Défausse faute de coup : toute la main, ou une carte au choix (variante discardOne, ou gêné par un Rebondissement). */
 function discardMoves(st: GameState, hand: Card[]): Move[] {
-  if (!st.variants.discardOne) return [{ kind: 'discard', card: '' }];
+  if (!defausseUne(st)) return [{ kind: 'discard', card: '' }];
   return [...new Set(hand)].map((card) => ({ kind: 'discard', card }) as Move);
 }
 

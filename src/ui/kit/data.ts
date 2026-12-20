@@ -78,6 +78,8 @@ export interface CardOptions {
   kingThirteen?: boolean;
   /** Variante « le 7 sur autant de pions qu'on veut » */
   sevenAnyPawns?: boolean;
+  /** Marche arrière (Rebondissement) : les cartes de 2 à 10 font reculer */
+  arriere?: boolean;
 }
 
 /** Apparence d'une carte du moteur ("KH0", "10S1", "XJ3"). */
@@ -88,6 +90,8 @@ export function cardLook(card: string, o: CardOptions = {}): CardLook {
   const k = SUIT[suitKey] ? suitKey : 'X';
   const red = suitKey === 'H' || suitKey === 'D';
   const n = Number(rank);
+  if (o.arriere && n >= 2 && n <= 10)
+    return { r: rank, s, k, red, t: 'Le ' + rank, badge: 'Recule ' + rank, ...BACK, rule: `Marche arrière : ${rank === '5' && o.fiveOthers ? 'la bille d’un autre joueur recule' : 'une de tes billes recule'} de ${rank} trous.` };
   switch (rank) {
     case 'A':
       return { r: 'A', s, k, red, t: 'As', badge: 'Sortir', ...OUT, rule: 'Sors une bille de ta réserve, ou avance de 1.' };

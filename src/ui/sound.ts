@@ -4,7 +4,8 @@
 import { h } from './dom';
 import { canHaptic, canTick, haptic, hapticsOn, setHapticsOn } from './haptics';
 
-export type Sfx = 'toc' | 'carte' | 'donne' | 'sortie' | 'maison' | 'echange' | 'elan' | 'boum' | 'roule' | 'moment' | 'tour' | 'victoire' | 'defaite';
+export type Sfx = 'toc' | 'carte' | 'donne' | 'sortie' | 'maison' | 'echange' | 'elan' | 'boum' | 'roule' | 'moment' | 'tour' | 'victoire' | 'defaite'
+  | 'rebond' | 'cape' | 'roc' | 'eboule' | 'double' | 'vole' | 'miroir' | 'crac' | 'boomerang' | 'tournis' | 'clonc' | 'rembobine' | 'paix';
 
 const SOUND_KEY = 'toc.sons';
 const MUSIC_KEY = 'toc.musique';
@@ -210,6 +211,64 @@ export function sfx(s: Sfx, n = 0) {
         bell(523.2 * semi(d), 0.06, k ? 0.7 : 0.2, { at: k * 0.17, rev: 0.5 });
       }));
       noise('highpass', 5000, 9000, 0.05, 0.5, { at: 0.17, rev: 0.4 });
+      break;
+    // ---- Les cartes Rebondissement ----
+    case 'rebond': // une carte surgit : un ressort qui monte, puis elle claque
+      tone(180, 900, 'triangle', 0.16, 0.26, { rev: 0.4 });
+      [0, 4, 7, 11].forEach((d, k) => bell(587 * semi(d), 0.1, k === 3 ? 0.7 : 0.2, { at: 0.14 + k * 0.055, rev: 0.6 }));
+      noise('highpass', 3000, 8000, 0.08, 0.3, { at: 0.12, rev: 0.4 });
+      break;
+    case 'cape': // l'étoffe claque au vent, puis le bouclier sonne
+      noise('bandpass', 400, 1900, 0.22, 0.22, { q: 1.6, swell: true });
+      noise('bandpass', 2200, 500, 0.2, 0.16, { at: 0.24, q: 1.2 });
+      [0, 7, 12].forEach((d) => bell(880 * semi(d), 0.08, 0.9, { at: 0.56, rev: 0.7 }));
+      break;
+    case 'roc': // le rocher siffle en tombant, puis cogne
+      tone(1300, 300, 'sine', 0.09, 0.36);
+      tone(130, 34, 'sine', 0.85, 0.5, { at: 0.37, rev: 0.3 });
+      noise('lowpass', 900, 110, 0.6, 0.4, { at: 0.37, rev: 0.4 });
+      for (let k = 0; k < 4; k++) wood(170 + Math.random() * 160, 0.13, 0.1, { at: 0.45 + k * 0.06, rev: 0.4, click: 0.05 });
+      break;
+    case 'eboule':
+      noise('lowpass', 1100, 200, 0.34, 0.6, { rev: 0.3 });
+      for (let k = 0; k < 7; k++) wood(150 + Math.random() * 260, 0.12, 0.08, { at: k * 0.06 + Math.random() * 0.03, rev: 0.35, click: 0.05 });
+      break;
+    case 'double': // deux coups de tampon
+      [0, 0.4].forEach((at, k) => { tone(210 * (k + 1), 70, 'square', 0.12, 0.12, { at }); noise('highpass', 2000, 2000, 0.25, 0.04, { at }); bell(659 * semi(k * 7), 0.1, 0.4, { at, rev: 0.5 }); });
+      break;
+    case 'vole': // des pas de loup, puis la main qui file
+      [0, 3, 6, 7].forEach((d, k) => tone(220 * semi(d), 220 * semi(d), 'triangle', 0.13, 0.1, { at: k * 0.13, rev: 0.3 }));
+      noise('bandpass', 700, 4200, 0.22, 0.2, { at: 0.6, q: 1.8 });
+      break;
+    case 'miroir':
+      [0, 5, 9, 14, 19].forEach((d, k) => bell(1047 * semi(d), 0.07, 0.6, { at: k * 0.045, rev: 0.8 }));
+      noise('highpass', 6000, 11000, 0.05, 0.5, { rev: 0.5 });
+      break;
+    case 'crac': // le bois qui cède en trois fois
+      [0, 0.17, 0.36].forEach((at, k) => {
+        noise('bandpass', 1800 - k * 300, 500, 0.3 + k * 0.14, 0.07 + k * 0.07, { at, q: 0.9, rev: 0.2 });
+        wood(240 - k * 50, 0.2, 0.1, { at, click: 0.12 });
+      });
+      break;
+    case 'boomerang': // il tourne : le souffle bat de plus en plus vite
+      for (let k = 0; k < 9; k++) noise('bandpass', 500 + k * 90, 1300 + k * 90, 0.15, 0.07, { at: k * (0.085 - k * 0.003), q: 2.4, rev: 0.2 });
+      break;
+    case 'tournis': // le plateau part en toupie
+      noise('bandpass', 180, 1500, 0.3, 0.6, { q: 1.6, swell: true, rev: 0.3 });
+      noise('bandpass', 1500, 200, 0.26, 0.55, { at: 0.55, q: 1.6, rev: 0.3 });
+      [0, 2, 4, 7, 9, 12].forEach((d, k) => wood(330 * semi(d), 0.1, 0.12, { at: 0.08 + k * 0.12, rev: 0.4 }));
+      break;
+    case 'clonc': // il se cale dans sa nouvelle place
+      tone(150, 45, 'sine', 0.6, 0.35, { rev: 0.3 });
+      wood(196, 0.3, 0.2, { rev: 0.4, click: 0.12 });
+      break;
+    case 'rembobine': // la bande repart en arrière
+      for (let k = 0; k < 12; k++) tone(1500 - k * 60 + (k % 2) * 420, 900 - k * 40, 'sawtooth', 0.045, 0.06, { at: k * 0.06 });
+      noise('highpass', 3000, 900, 0.09, 0.75);
+      tone(420, 110, 'triangle', 0.2, 0.3, { at: 0.74 });
+      break;
+    case 'paix':
+      [[0, 4, 7], [5, 9, 12], [4, 7, 12]].forEach((ch, k) => ch.forEach((d) => bell(523 * semi(d), 0.075, k === 2 ? 1.5 : 0.5, { at: k * 0.24, rev: 0.8 })));
       break;
     case 'tour':
       wood(784, 0.2, 0.2, { rev: 0.4 });

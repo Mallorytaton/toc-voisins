@@ -1,6 +1,8 @@
 // Tourne de petites séquences dans le vrai jeu (partie locale contre les robots) : captures ou film.
 // Usage : node scripts/film.mjs <dossier> <séquence> [film]   (serveur `npx vite --port 5180` lancé avant)
-// Séquences : atelier, kiosque, plateau, donne, sortie, saut, sept, echange, boum, maison, victoire. « film » : une image tous les 60e de seconde (l'horloge de la page est tenue par la caméra).
+// Séquences : atelier, kiosque, plateau, donne, sortie, saut, sept, echange, boum, maison, victoire, et les cartes Rebondissement :
+// rb-cape, rb-barrage, rb-double, rb-mains, rb-pickpocket, rb-sosie, rb-evasion, rb-boomerang, rb-quart, rb-arriere, rb-treve, rb-pioche ;
+// TOC_PAR=1 (2, 3…) : jouées par un robot. « film » : une image tous les 60e de seconde (l'horloge de la page est tenue par la caméra).
 import { chromium, webkit } from '@playwright/test';
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -21,10 +23,12 @@ await page.routeWebSocket(/(firebasedatabase\.app|firebaseio\.com)/, (ws) => ws.
 // Le réseau est coupé pendant la partie : les rendus de Blender viennent du disque (dans l'app installée, du précache).
 if (!process.env.TOC_SANS_RENDUS) await page.route('**/rendus/**', (r) => r.fulfill({ path: join('public', 'rendus', new URL(r.request().url()).pathname.split('/rendus/')[1]), contentType: 'image/webp' }));
 await page.route('**/plateaux/**', (r) => r.fulfill({ path: join('public', 'plateaux', new URL(r.request().url()).pathname.split('/plateaux/')[1]), contentType: 'image/jpeg' }));
-await page.addInitScript(({ look, vue }) => {
+await page.addInitScript(({ look, vue, rebond }) => {
   localStorage.setItem('toc.profile', JSON.stringify({ nick: 'Frédo', char: 'tuque', color: 'coral', level: 14, xp: 13680, tokens: 2450, friendCode: 'FREDO#2741', look, owned: ['peint', 'galaxie', 'lave', 'or'] }));
   if (vue) localStorage.setItem('toc.vue', vue);
-}, { look: process.env.TOC_LOOK ? JSON.parse(process.env.TOC_LOOK) : {}, vue: process.env.TOC_VUE ?? '' });
+  // Les cartes Rebondissement déjà vues (la première fois, on les laisse lire plus longtemps), et pas de page BOUM devant elles.
+  if (rebond) { localStorage.setItem('toc.rebonds', 'cape,barrage,double,mains,pickpocket,sosie,evasion,boomerang,quart,arriere,treve'); localStorage.setItem('toc.boum', 'non'); }
+}, { rebond: quoi.startsWith('rb-'), look: process.env.TOC_LOOK ? JSON.parse(process.env.TOC_LOOK) : {}, vue: process.env.TOC_VUE ?? '' });
 const base = process.env.TOC_URL ?? 'http://localhost:5180/toc-voisins/';
 // L'atelier et le kiosque se filment hors partie, avec les données de démonstration (elles ne synchronisent rien).
 const HORS_PARTIE = ['atelier', 'kiosque'].includes(quoi);
@@ -33,6 +37,15 @@ await page.evaluate(() => document.fonts.ready);
 if (!HORS_PARTIE) {
   await ctx.setOffline(!process.env.TOC_EN_LIGNE);
   await page.evaluate((n) => { location.hash = '/salle/nouvelle?n=' + n; }, N);
+  if (quoi.startsWith('rb-')) {
+    // (Sur téléphone, les règles sont derrière le lien du bas ; sur pliant, leur carte est à l'écran.)
+    const fiche = page.locator('.variants-card:visible').first();
+    if (!await fiche.count()) await page.locator('.aff-link').click();
+    if (!await page.getByRole('switch').count()) await fiche.click();
+    await page.getByRole('switch').first().click();
+    if (!FILM) { mkdirSync(out, { recursive: true }); await page.waitForTimeout(400); await page.screenshot({ path: join(out, `${quoi}-regles.png`) }); }
+    await page.getByRole('button', { name: 'Valider' }).click();
+  }
   await page.getByRole('button', { name: 'Compléter avec des robots' }).click();
 }
 
@@ -63,9 +76,11 @@ const tourner = async () => {
         if (passees.has(a)) continue;
         if (!debuts.has(a)) { debuts.set(a, t - (debuts.premier ? 0 : Number(a.currentTime) || 0)); try { a.pause(); } catch { /* déjà finie */ } }
         const c = t - debuts.get(a), fin = a.effect?.getComputedTiming().endTime ?? Infinity;
-        try { if (c >= fin) { a.finish(); passees.add(a); debuts.delete(a); } else a.currentTime = c; } catch { /* retirée entre-temps */ }
+        try { if (c >= fin) { a.finish(); a.onfinish?.(new Event('finish')); passees.add(a); debuts.delete(a); } else a.currentTime = c; } catch { /* retirée entre-temps */ }
       }
       debuts.premier = true;
+      // Toc ne passe la tête qu'un instant (sa fin se perd parfois, l'image étant plus lente que l'horloge).
+      for (const e of document.querySelectorAll('.toc-peek')) { e.__ne ??= t; if (t - e.__ne > 1700) e.remove(); }
     };
     caler();
     window.__avancer = async (ms) => {
@@ -109,7 +124,9 @@ const jusquaMonTour = async () => {
   await lancer();
   await page.waitForFunction(() => document.querySelector('.g-hint b')?.textContent === 'Échange', null, { timeout: 20000 });
   await page.waitForTimeout(1200);
-  await page.locator('.hand .pcard').first().click({ force: true });
+  await page.waitForFunction(() => !document.querySelector('.pcard--route'), null, { timeout: 20000 });
+  // (Les robots donnent au même moment et la main se redessine : on touche la carte là où elle est, sans attendre.)
+  await page.evaluate(() => document.querySelector('.hand .pcard').click());
   await page.getByRole('button', { name: 'Donner' }).click();
   await aMoi();
   await page.waitForTimeout(1900);
@@ -128,7 +145,106 @@ const jouer = async () => {
   await page.locator('.g-play:not([hidden])').click({ force: enFilm });
 };
 
+/** Une carte Rebondissement : la situation, ce qu'on touche, puis ce qui se passe. `par` : la place qui la joue (0 : toi). */
+const PAR = Number(process.env.TOC_PAR ?? 0);
+const rebond = (c, o) => async () => {
+  await jusquaMonTour();
+  await page.evaluate(({ c, o, par }) => {
+    const g = window.__toc.game();
+    // Les robots attendent : la séquence tient en une carte.
+    g.__s = g.settled.bind(g); g.settled = () => {};
+    g.pose((st) => {
+      st.phase = 'play'; st.turn = o.turn ?? par;
+      st.pawns = st.pawns.map((r) => r.map(() => ({ p: -1, fresh: false })));
+      for (const [k, p] of Object.entries(o.pawns)) { const [s, i] = k.split('.').map(Number); st.pawns[s][i] = { p, fresh: false }; }
+      const autres = [['9S0', '3C0', '6D0', 'KD0'], ['2C0', '8D0', '5C0', 'QD0'], ['10C0', '3D0', '9D0', '4C0'], ['5D0', '2D0', '8S0', 'JD0'], ['6S0', '3H0', '9C0', 'QC0']];
+      st.hands = st.hands.map((_, s) => (s === par ? o.hand.slice() : s === 0 ? ['7S0', '4H0', '9H0', 'QH0'] : autres[s - 1].slice()));
+      st.passed = st.passed.map(() => false);
+      st.lastCard = o.milieu ?? '5S0';
+      Object.assign(st.rebond, { tenus: st.rebond.tenus.map(() => ''), joue: st.rebond.joue.map(() => false), effets: o.effets ?? [], double: -1 });
+      if (c) st.rebond.tenus[o.tient ?? par] = c;
+    });
+  }, { c, o, par: PAR });
+  await page.waitForTimeout(1500);
+  await photo('avant');
+  await tourner(); await wait(500);
+  if (PAR === 0 && o.turn === undefined && c && !o.direct) {
+    await page.locator('.g-rebond').click({ force: true }); await wait(650); await photo('choisie');
+    for (const t of o.touche ?? []) {
+      if (t.startsWith('carte')) await carte(Number(t.slice(5)));
+      else if (t.startsWith('qui')) await page.locator('.rb-cible').nth(Number(t.slice(3))).click({ force: true });
+      else await page.locator('.pawn--pick').nth(Number(t)).click({ force: true });
+      await wait(700); await photo('vise');
+    }
+    await jouer();
+  } else if (o.direct) { await carte(o.direct[0]); await wait(600); await jouer(); } else {
+    // Un robot la joue : le coup est celui du moteur, choisi ici.
+    await page.evaluate(() => window.__toc.game().robot());
+  }
+  await rafale(o.n ?? 16, 200); if (FILM) await wait(o.fin ?? 700);
+  if (o.suite) { await photo('suite'); }
+};
+
 const SCENES = {
+  'rb-cape': rebond('cape', { hand: ['7S0', '4H0', '9H0', 'QH0'], pawns: { '0.0': 27, '0.1': 5, '1.0': 8, '2.0': 18, '3.0': 30 }, touche: ['0'] }),
+  'rb-barrage': rebond('barrage', { hand: ['7S0', '4H0', '9H0', 'QH0'], pawns: { '0.0': 27, '0.1': 5, '1.0': 6, '2.0': 18, '3.0': 30 }, touche: ['0'] }),
+  'rb-treve': rebond('treve', { hand: ['7S0', '4H0', '9H0', 'QH0'], pawns: { '0.0': 27, '0.1': 5, '1.0': 6, '2.0': 18, '3.0': 30 }, n: 20 }),
+  'rb-double': rebond('double', { hand: ['7S0', '4H0', '9H0', 'QH0'], pawns: { '0.0': 27, '0.1': 5, '1.0': 6, '2.0': 18 } }),
+  'rb-mains': rebond('mains', { hand: ['2S0', '3S0', '2H0', '6H0'], pawns: { '0.0': 27, '1.0': 6, '2.0': 18, '3.0': 30 }, touche: ['qui0'], n: 20 }),
+  'rb-pickpocket': rebond('pickpocket', { hand: ['2S0', '4H0', '9H0', 'QH0'], pawns: { '0.0': 27, '1.0': 6, '2.0': 18, '3.0': 30 }, touche: ['qui1', 'carte0'], n: 22 }),
+  'rb-sosie': rebond('sosie', { hand: ['2S0', '4H0', '9H0', 'QH0'], pawns: { '0.0': 27, '1.0': 6, '2.0': 18 }, milieu: 'AS0', touche: ['carte0'] }),
+  'rb-evasion': rebond('evasion', { hand: ['2S0', '4H0', '9H0', 'QH0'], pawns: { '1.0': 6, '2.0': 18, '3.0': 30 }, touche: ['carte0'], n: 22 }),
+  'rb-quart': rebond('quart', { hand: ['2S0', '4H0', '9H0', 'QH0'], pawns: { '0.0': 27, '0.1': 5, '1.0': 6, '1.1': 40, '2.0': 18, '3.0': 30, '2.1': 66 }, touche: ['carte0'], n: 24 }),
+  'rb-arriere': rebond('arriere', { hand: ['2S0', '4H0', '9H0', 'QH0'], pawns: { '0.0': 27, '0.1': 5, '1.0': 6, '2.0': 18, '3.0': 30 }, touche: ['carte0'], n: 22 }),
+  // Ton 6 renvoie la bille bleue : Le Boss tenait un Boomerang.
+  'rb-boomerang': rebond('boomerang', { hand: ['6H0', '4H0', 'JC0', 'QH0'], pawns: { '0.0': 4, '1.0': 58, '2.1': 20, '3.2': 30 }, tient: 1, direct: [0], n: 44 }),
+  // Un adversaire te renvoie une bille : ta carte se découvre.
+  'rb-pioche': rebond('', { hand: ['9S0', '3C0', '6D0', 'KD0'], turn: 1, pawns: { '0.0': 27, '1.0': 5, '2.0': 18 }, n: 44 }),
+  /** Le plateau pendant un effet, au tour du joueur. */
+  /** Un extrait de partie : chacun tient une carte, les robots jouent la leur dès qu'ils peuvent, et toi comme avec le doigt. */
+  async 'rb-partie'() {
+    await jusquaMonTour();
+    await page.evaluate(() => {
+      const g = window.__toc.game();
+      g.__s = g.settled.bind(g);
+      g.settled = () => { const st = g.state; if (st.phase === 'play' && st.turn) setTimeout(() => g.robot(), 350); else g.__s(); };
+      g.pose((st) => {
+        st.phase = 'play'; st.turn = 0; st.lastCard = '5S0';
+        st.pawns = st.pawns.map((r) => r.map(() => ({ p: -1, fresh: false })));
+        for (const [k, p] of Object.entries({ '0.0': 34, '0.1': 12, '1.0': 9, '1.1': 40, '2.0': 26, '2.1': 66, '3.0': 20, '3.1': 47 })) { const [s, i] = k.split('.').map(Number); st.pawns[s][i] = { p, fresh: false }; }
+        st.hands = [['8S0', '3H0', 'QH0'], ['6S0', 'AC0', '9D0'], ['5C0', '2D0', '10C0'], ['4D0', '8D0', 'JS0']];
+        Object.assign(st.rebond, { tenus: ['barrage', 'quart', 'double', 'sosie'], joue: [false, false], effets: [], double: -1 });
+      });
+    });
+    await page.waitForTimeout(1500);
+    await tourner(); await wait(600);
+    const lire = () => page.evaluate(() => ({ phase: window.__toc.game().state.phase, t: document.querySelector('.g-hint b')?.textContent ?? '', carte: !!document.querySelector('.g-rebond--prete'), donner: !!document.querySelector('.g-play:not([hidden])') }));
+    const clic = (q) => page.evaluate((x) => document.querySelector(x)?.click(), q);
+    const fin = Number(process.env.TOC_DUREE ?? 75) * IPS;
+    let premiere = true;
+    while (nb < fin) {
+      const e = await lire();
+      if (e.phase === 'over') break;
+      if (e.t === 'Échange') { await wait(900); await clic('.hand .pcard:last-child'); await wait(600); await clic('.g-play:not([hidden])'); await wait(900); continue; }
+      if (!/^(À toi|Et de deux|Double page$)/.test(e.t)) { await wait(200); continue; }
+      await wait(450);
+      if (premiere && e.carte) {
+        premiere = false;
+        await clic('.g-rebond'); await wait(800);
+        await page.locator('.pawn--pick').first().click({ force: true }); await wait(700);
+      } else { await page.evaluate(() => [...document.querySelectorAll('.g-tip')].find((x) => !x.hidden && x.textContent === 'Une astuce ?')?.click()); await wait(900); }
+      await clic('.g-play:not([hidden])'); await wait(500);
+    }
+    await wait(800);
+  },
+  async 'rb-chambards'() {
+    for (const [nom, effets] of [['quart', [{ c: 'quart', par: 3, reste: [0, 1, 2, 3] }]], ['arriere', [{ c: 'arriere', par: 1, reste: [0, 2, 3] }]], ['treve', [{ c: 'treve', par: 1, reste: [0, 2, 3] }, { c: 'cape', par: 0, reste: [1, 2, 3], ref: { s: 0, i: 0 } }, { c: 'barrage', par: 3, reste: [0, 1, 2], ref: { s: 3, i: 0 }, sq: 13 }]]]) {
+      if (!await page.locator('.game').count()) await jusquaMonTour();
+      await pose(['8S0', '4H0', '7H0', 'QH0', '10D0'], { '0.0': 27, '0.1': 5, '1.0': 6, '1.1': 40, '2.0': 18, '3.0': 30, '2.1': 66 });
+      await page.evaluate((e) => window.__toc.game().pose((st) => { st.rebond.effets = e; st.rebond.tenus = ['sosie', 'cape', '', 'quart']; st.lastCard = 'KS0'; }), effets);
+      await page.waitForTimeout(1500); await photo(nom);
+    }
+  },
   /** L'échange entier : je choisis, je donne, chacun donne, la carte reçue se dévoile. */
   async don() {
     await lancer();

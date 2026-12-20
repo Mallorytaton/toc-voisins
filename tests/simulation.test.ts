@@ -50,7 +50,7 @@ export function playRandomGame(n: number, rng: Rng, variants: Variants, maxMoves
 
 const variantSets: Variants[] = [
   DEFAULT_VARIANTS,
-  { jackEleven: true, fiveOthers: true, sevenNoPassCapture: true, startBlocks: false, jokers: 0, discardOne: true, kingThirteen: false, sevenAnyPawns: false, rescueExit: true },
+  { jackEleven: true, fiveOthers: true, sevenNoPassCapture: true, startBlocks: false, jokers: 0, discardOne: true, kingThirteen: false, sevenAnyPawns: false, rescueExit: true, rebondissements: false },
   // Anciennes règles par défaut : Valet qui échange, 7 qui prend en passant et sur tous les pions, Roi 13, jokers.
   { ...DEFAULT_VARIANTS, jackEleven: false, sevenNoPassCapture: false, jokers: 2, kingThirteen: true, sevenAnyPawns: true },
   { ...DEFAULT_VARIANTS, jokers: 4, fiveOthers: true },

@@ -2,9 +2,8 @@
 // Les images viennent de Blender (src/ui/rendus.ts) ; sans elles, des formes simples les remplacent. Le calque ne travaille
 // que quand quelque chose y bouge : au repos, il est vide et ne coûte rien.
 import { h } from '../dom';
-import { FEUILLES } from '../rendus-data';
 import { teinter as teinterVolume } from '../kit/avatar3d';
-import { type Feuille, calme, charger, image } from '../rendus';
+import { FEUILLES, type Feuille, calme, charger, image } from '../rendus';
 
 const ENCRE = '#16131f';
 const PALETTE = ['#ff5433', '#3b5bff', '#ffcf1f', '#19c6a4', '#9b6bff', '#ff7ab8'];

@@ -4,7 +4,7 @@
 // il donne des pas à des billes. Ce module regroupe donc les coups du moteur par « partage » (les mêmes pas aux mêmes
 // billes), garde pour chacun l'ordre de jeu qui lui est le plus favorable, et décrit son résultat en le jouant pour de
 // vrai avec le moteur : ce que l'écran annonce est toujours ce qui sera joué.
-import { type GameState, type Move, type PawnRef, applySevenPrefix, clonePawns, inHome, sameRef, teamOf, walkForward } from '../engine';
+import { type GameState, type Move, type PawnRef, applySevenPrefix, contexte, inHome, placeJouee, sameRef, teamOf, walkForward } from '../engine';
 
 export type SevenMove = Extract<Move, { kind: 'seven' }>;
 
@@ -45,13 +45,13 @@ const byPawn = (a: Share, b: Share) => a.pawn.s - b.pawn.s || a.pawn.i - b.pawn.
 
 /** Joue le coup part par part, comme le moteur, et note ce que fait chaque bille. null si le coup ne se joue pas. */
 function describe(st: GameState, move: SevenMove): Option | null {
-  const ctx = { n: st.n, v: st.variants, pawns: clonePawns(st.pawns) };
+  const ctx = contexte(st, true);
   const shares: Share[] = [];
   const captures: PawnRef[] = [];
   for (const part of move.parts) {
     const from = ctx.pawns[part.pawn.s]?.[part.pawn.i]?.p;
     if (from === undefined) return null;
-    const hits = applySevenPrefix(ctx, st.turn, [part]);
+    const hits = applySevenPrefix(ctx, placeJouee(st), [part]);
     if (!hits) return null;
     captures.push(...hits);
     shares.push({ pawn: part.pawn, steps: part.steps, lap: !!part.lap, from, to: from, kind: 'track', hits });
@@ -98,7 +98,7 @@ export function sevenOptions(st: GameState, sevens: SevenMove[]): Option[] {
 export function sevenPawns(st: GameState, options: Option[]): PawnRef[] {
   const out: Share[] = [];
   for (const o of options) for (const sh of o.shares) if (!out.some((x) => sameRef(x.pawn, sh.pawn))) out.push(sh);
-  const mine = (sh: Share) => (sh.pawn.s === st.turn ? 0 : 1);
+  const mine = (sh: Share) => (sh.pawn.s === placeJouee(st) ? 0 : 1);
   return out.sort((a, b) => mine(a) - mine(b) || a.pawn.s - b.pawn.s || b.from - a.from || a.pawn.i - b.pawn.i).map((sh) => sh.pawn);
 }
 
@@ -168,7 +168,7 @@ export function lapChoices(options: Option[]): PawnRef[] {
  */
 export function canWalk(st: GameState, r: PawnRef, n: number): boolean {
   if (n <= 0) return n === 0;
-  const ctx = { n: st.n, v: st.variants, pawns: st.pawns };
+  const ctx = contexte(st);
   return !!walkForward(ctx, r, n) || !!walkForward(ctx, r, n, true);
 }
 

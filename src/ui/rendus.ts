@@ -1,8 +1,11 @@
 // Les images rendues par Blender (public/rendus, fabriquées par les scripts de blender/) : chargement, planches animées,
 // billes en volume et grands mots. Tant qu'une image n'est pas là (ou si elle manque), le dessin d'origine reste affiché.
 import { h } from './dom';
-import { FEUILLES, MOTS } from './rendus-data';
+import { FEUILLES_REBOND } from './rebond-data';
+import { FEUILLES as DU_JEU, MOTS } from './rendus-data';
 
+/** Toutes les planches animées : celles du jeu, et celles des cartes Rebondissement. */
+export const FEUILLES = { ...DU_JEU, ...FEUILLES_REBOND };
 export type Feuille = keyof typeof FEUILLES;
 const url = (nom: string) => `${import.meta.env.BASE_URL}rendus/${nom}.webp`;
 const enCours = new Map<string, Promise<HTMLImageElement | null>>();
@@ -68,8 +71,11 @@ export function anime(ms: number, f: (u: number) => void): Promise<void> {
 const cadrage = (cols: number, rangs: number, k: number) =>
   `${cols > 1 ? ((k % cols) * 100) / (cols - 1) : 0}% ${rangs > 1 ? (Math.floor(k / cols) * 100) / (rangs - 1) : 0}%`;
 
-/** Un élément qui joue une planche. ms : durée d'un passage ; boucle : recommence sans fin (en CSS, sans calcul). */
-export function film(nom: Feuille, taille: number, o: { ms: number; boucle?: boolean; style?: Record<string, string | number> }): HTMLElement {
+/**
+ * Un élément qui joue une planche. ms : durée d'un passage ; boucle : recommence sans fin (en CSS, sans calcul) ;
+ * de, a : seulement ces images-là ; garde : reste sur la dernière au lieu de disparaître.
+ */
+export function film(nom: Feuille, taille: number, o: { ms: number; boucle?: boolean; de?: number; a?: number; garde?: boolean; style?: Record<string, string | number> }): HTMLElement {
   const [cols, rangs, n] = FEUILLES[nom];
   const el = h('i', { class: 'film', 'aria-hidden': 'true', style: { width: taille, height: taille, backgroundImage: fondImage(nom), backgroundSize: `${cols * 100}% ${rangs * 100}%`, ...o.style } });
   const ligne = o.ms / rangs;
@@ -77,9 +83,9 @@ export function film(nom: Feuille, taille: number, o: { ms: number; boucle?: boo
     el.style.animation = `filmX ${ligne}ms steps(${cols}, jump-none) infinite, filmY ${o.ms}ms steps(${rangs}, jump-none) infinite`;
   else if (!o.boucle)
     void anime(o.ms, (u) => {
-      const k = Math.min(n - 1, Math.floor(u * n));
-      el.style.backgroundPosition = cadrage(cols, rangs, k);
-      if (u === 1) el.remove();
+      const de = o.de ?? 0, nb = (o.a ?? n - 1) - de + 1;
+      el.style.backgroundPosition = cadrage(cols, rangs, de + Math.min(nb - 1, Math.floor(u * nb)));
+      if (u === 1 && !o.garde) el.remove();
     });
   return el;
 }

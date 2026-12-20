@@ -1,6 +1,6 @@
 // Source d'une partie : locale contre des robots, ou en ligne (Firebase).
 // L'écran du plateau anime chaque changement d'état, puis appelle settled().
-import { applyMove, botGift, botMove, cloneState, cryptoRng, deal, DEFAULT_VARIANTS, type GameState, giveCard, type Move, newGame, type Rank, rankOf, rematch, type Variants } from '../engine';
+import { applyMove, botGift, botMove, botRebond, cloneState, cryptoRng, deal, DEFAULT_VARIANTS, type GameState, giveCard, jouerRebond, legalMoves, type Move, newGame, type Rank, rankOf, type RebondAction, rebondActions, rematch, type Variants } from '../engine';
 import type { CharId, ColorName } from '../ui/kit/data';
 import type { Look } from './shop';
 
@@ -41,6 +41,10 @@ export interface GameSource {
   subscribe(cb: (prev: GameState, reset: boolean) => void): () => void;
   play(m: Move): void;
   give(card: string): void;
+  /** Joue sa carte Rebondissement (variante). */
+  rebondir(a: RebondAction): void;
+  /** Peut-on échanger des cartes avec cette place ? (à ton rythme, un joueur absent ne peut pas ouvrir sa main) */
+  joignable?(seat: number): boolean;
   /** L'interface a fini d'animer le dernier changement : les robots peuvent enchaîner. */
   settled(): void;
   restartDeal(): void;
@@ -127,6 +131,11 @@ export class LocalGame implements GameSource {
     this.set(giveCard(this.state, this.mySeat, card));
   }
 
+  rebondir(a: RebondAction) {
+    if (this.state.phase !== 'play' || this.state.turn !== this.mySeat) return;
+    this.set(jouerRebond(this.state, a, cryptoRng));
+  }
+
   settled() {
     clearTimeout(this.timer);
     const st = this.state;
@@ -136,7 +145,10 @@ export class LocalGame implements GameSource {
       if (s >= 0) this.timer = window.setTimeout(() => this.set(giveCard(this.state, s, botGift(this.state, s))), 250);
     } else if (st.phase === 'play' && this.players[st.turn].bot)
       // En initiation, les robots jouent plus au hasard : on apprend sans se faire écraser.
-      this.timer = window.setTimeout(() => this.set(applyMove(this.state, botMove(this.state, cryptoRng, this.initiation ? 14 : undefined))), BOT_THINK_MS);
+      this.timer = window.setTimeout(() => {
+        const a = botRebond(this.state, cryptoRng);
+        this.set(a ? jouerRebond(this.state, a, cryptoRng) : applyMove(this.state, botMove(this.state, cryptoRng, this.initiation ? 14 : undefined)));
+      }, BOT_THINK_MS);
   }
 
   restartDeal() {
@@ -163,6 +175,15 @@ export class LocalGame implements GameSource {
     change(next);
     this.state = { ...next, v: prev.v + 1 };
     this.subs.forEach((cb) => cb(prev, true));
+  }
+
+  /** Essais automatisés (?debug) : fait jouer tout de suite la place dont c'est le tour, sa carte Rebondissement d'abord. */
+  robot() {
+    clearTimeout(this.timer);
+    const st = this.state, a = rebondActions(st);
+    if (a.length) return this.set(jouerRebond(st, a[a.length >> 1], cryptoRng));
+    const coups = legalMoves(st).map((m) => applyMove(st, m));
+    this.set(coups.find((x) => x.lastCaptures.length) ?? coups[0]);
   }
 
   leave() {

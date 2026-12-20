@@ -51,6 +51,29 @@ Si l'app a été fermée pendant une partie en ligne, l'accueil propose « Repre
 | `discardOne` | non | Sans coup possible, on défausse une seule carte au choix. |
 | `rescueExit` | non | Sortie de secours : après deux donnes de suite passées sans bille sur le parcours (celles en maison ne comptent pas) ni carte pour sortir, on peut, à la donne suivante et toujours sans As, Roi ni Joker, défausser deux cartes au choix pour sortir une bille. |
 | `startBlocks` | oui | La bille tout juste sortie ne peut être ni dépassée ni prise. |
+| `rebondissements` | non | Les cartes Rebondissement (ci-dessous). |
+
+### Les cartes Rebondissement
+
+Un paquet de 14 cartes à part (2 Capes, 2 Barrages, 2 Sosies, 1 de chacune des autres), avec son interrupteur en tête des règles.
+
+- **On en pioche une** quand un adversaire renvoie une de ses billes, ou quand on passe sa donne sans bille sur le parcours. Une seule en main. Jamais pour un BOUM qu'on fait (mesuré : ça aide ceux qui mènent déjà).
+- **On la joue** à son tour, avant sa carte ; une seule par équipe et par donne. Dernière page : dès qu'une équipe a 6 billes rentrées, les rouges et les bleues ne se jouent plus.
+- Un effet ne fait jamais perdre toute sa main : si c'est lui qui empêche de jouer, on ne défausse qu'une carte.
+
+| Carte | Quand | Effet |
+|---|---|---|
+| Cape de héros | en plus | Une de ses billes : ni BOUM (de personne), ni Valet, jusqu'à son prochain tour. |
+| Barrage | en plus | Un rocher dans le trou libre juste derrière une de ses billes : les adversaires ne le franchissent pas et ne s'y posent pas. Il s'efface si une bille de son camp s'y arrête. |
+| Double page | en plus | Deux cartes d'affilée. Si la 2e ne peut pas se jouer, le tour passe, sans défausse. |
+| Mains croisées | avant | Échange toute sa main avec un adversaire qui a autant de cartes. |
+| Pickpocket | avant | Une carte au hasard d'un adversaire contre une des siennes. |
+| Sosie | avec | Une de ses cartes prend la valeur de la dernière posée au milieu. |
+| Évasion | à la place | Défausse une carte, une bille sort de la réserve. |
+| Boomerang | hors de son tour | Part tout seul : la bille adverse qui renvoie une des siennes repart aussi (sauf sous une cape, ou si elle est de son propre camp pendant un quart de tour). |
+| Quart de tour | à la place | Le plateau tourne : chacun, lanceur compris, joue un tour avec les billes de son voisin de gauche. Les billes rentrées ne bougent pas, pas de tour en plus, et on ne fait pas gagner le voisin. |
+| Marche arrière | à la place | Pendant un tour, les cartes de 2 à 10 des adversaires font reculer une bille du parcours (le 7 n'est plus partagé). |
+| Trêve | en plus | Pendant un tour, on ne s'arrête plus sur une bille. |
 
 ## Technique
 
@@ -58,7 +81,7 @@ Si l'app a été fermée pendant une partie en ligne, l'accueil propose « Repre
 - `src/engine/` : moteur de règles pur (aucune dépendance), testé avec Vitest. `legalMovesFor(state, place, carte)` donne les coups d'une carte ; `applyMove` valide et applique.
 - `src/ui/kit/` : couleurs, composants (boutons, avatars, billes, cartes). `src/ui/screens/` : les écrans. `src/ui/board/geom.ts` : la géométrie du plateau de la maquette (`geom(N)`).
 - `src/app/game-source.ts` : source de partie commune ; `LocalGame` (robots, sans réseau) et `OnlineGame` (`src/net/session.ts`).
-- Firebase Realtime Database + connexion anonyme (et Google pour garder sa progression), offre gratuite, sans Cloud Functions. Les deux fournisseurs, Anonyme et Google, doivent rester activés dans la console Firebase. Les données sont sous `v2/` (l'ancienne version du jeu garde les siennes à la racine). Chaque coup est validé par le moteur puis écrit en une seule mise à jour ; les règles refusent toute écriture dont la version n'est pas `version + 1`. Les mains sont sous `v2/hands/<salle>/<place>`, lisibles par le joueur assis, ou par la table si la place est un robot ou un joueur déconnecté (le téléphone « meneur », celui de l'hôte, joue pour eux).
+- Firebase Realtime Database + connexion anonyme (et Google pour garder sa progression), offre gratuite, sans Cloud Functions. Les deux fournisseurs, Anonyme et Google, doivent rester activés dans la console Firebase. Les données sont sous `v2/` (l'ancienne version du jeu garde les siennes à la racine). Chaque coup est validé par le moteur puis écrit en une seule mise à jour ; les règles refusent toute écriture dont la version n'est pas `version + 1`. Les mains sont sous `v2/hands/<salle>/<place>`, lisibles par le joueur assis, ou par la table si la place est un robot ou un joueur déconnecté (le téléphone « meneur », celui de l'hôte, joue pour eux). Les Rebondissements tenus sont rangés avec la pioche (`v2/decks/<salle>` : `{ pioche, rebond }`), l'état public dit seulement qui en tient un. Pour Mains croisées et Pickpocket, le téléphone du joueur visé répond tout seul (`rebond.demande`) ; au bout de 10 s sans réponse, l'échange se fait s'il est parti, et s'annule s'il est là mais muet (app trop ancienne). La main d'un joueur présent n'est jamais ouverte par un autre.
 - PWA (vite-plugin-pwa), hébergée sur GitHub Pages.
 
 ## Avatars et rendus Blender
@@ -79,6 +102,16 @@ python blender/planches_avatar.py T                      # → public/rendus/ava
 ```
 
 Sans une image, le dessin d'origine s'affiche à sa place. Après un changement d'images, augmenter le numéro du cache `rendus-1` dans `vite.config.ts`. `node scripts/film.mjs <dossier> boum film` tourne une séquence dans le vrai jeu.
+
+Les Rebondissements ont leurs propres volumes (rocher, drapeau, boomerang, cape) et leurs dessins de cartes :
+
+```bash
+blender -b --factory-startup --python blender/rebond.py -- T
+python blender/planches_rebond.py T      # → public/rendus/rebond-*-film.webp et src/ui/rebond-data.ts
+node scripts/rebond-dessins.mjs          # → public/rendus/rebond-*.webp (serveur lancé avant)
+```
+
+Leurs règles : `src/engine/effets.ts` (ce que chaque effet interdit, et quand il s'éteint) et `src/engine/rebond.ts` (les 11 cartes). Leurs mises en scène : `src/ui/board/rebonds.ts`. `node scripts/film.mjs <dossier> rb-quart film` en tourne une (`TOC_PAR=1` : jouée par un robot) ; `node scripts/rebond-equilibre.mjs 6000 4` mesure l'équilibre entre robots.
 
 ## Développer et mettre à jour
 

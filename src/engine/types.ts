@@ -28,6 +28,63 @@ export interface Variants {
    * on peut, à la donne suivante et toujours sans carte pour sortir, défausser deux cartes au choix pour sortir une bille.
    */
   rescueExit: boolean;
+  /**
+   * Rebondissements : un paquet de 14 cartes à part. Celui dont un adversaire renvoie une bille en pioche une, celui qui
+   * passe sa donne sans bille sur le parcours aussi (src/engine/rebond.ts).
+   */
+  rebondissements: boolean;
+}
+
+// ---------- Les cartes Rebondissement ----------
+/** Clin d'œil (jaune) : cape, barrage, double, mains, pickpocket, sosie. Coup de théâtre (rouge) : evasion, boomerang. Grand chambard (bleu) : quart, arriere, treve. */
+export type CarteRebond = 'cape' | 'barrage' | 'double' | 'mains' | 'pickpocket' | 'sosie' | 'evasion' | 'boomerang' | 'quart' | 'arriere' | 'treve';
+
+/** Ce qu'une carte laisse sur la table, le temps d'un tour. */
+export interface Effet {
+  c: 'cape' | 'barrage' | 'quart' | 'arriere' | 'treve';
+  /** La place qui l'a joué */
+  par: number;
+  /** Les places qui n'ont pas encore eu leur tour sous cet effet */
+  reste: number[];
+  /** cape : la bille protégée ; barrage : la bille derrière laquelle le rocher est posé */
+  ref?: PawnRef;
+  /** barrage : la case du rocher */
+  sq?: number;
+}
+
+/** Une carte vient d'être jouée : chaque téléphone montre la même scène. `n` augmente à chaque carte. */
+export interface EvtRebond {
+  n: number;
+  c: CarteRebond;
+  par: number;
+  /** La place visée (mains, pickpocket), ou celle dont la bille repart (boomerang) */
+  a?: number;
+  ref?: PawnRef;
+  sq?: number;
+  /** sosie : la carte devenue une autre ; evasion, quart, arriere : la carte défaussée */
+  card?: Card;
+}
+
+/** En ligne, un échange de cartes avec un joueur présent : c'est son téléphone qui ouvre sa main et répond. */
+export interface Demande {
+  c: 'mains' | 'pickpocket';
+  par: number;
+  a: number;
+}
+
+export interface Rebond {
+  /** Le paquet, face cachée : vide pour qui ne doit pas le voir */
+  pile: CarteRebond[];
+  /** La carte tenue par chaque place : '' si aucune, '?' si on ne sait pas laquelle */
+  tenus: (CarteRebond | '?' | '')[];
+  /** Une seule par équipe et par donne */
+  joue: boolean[];
+  effets: Effet[];
+  /** Double page : la place qui doit encore jouer sa 2e carte, -1 si aucune */
+  double: number;
+  demande: Demande | '';
+  /** Les dernières cartes jouées (une Évasion peut déclencher un Boomerang : deux scènes dans le même coup) */
+  evts: EvtRebond[];
 }
 
 /**
@@ -46,6 +103,7 @@ export const DEFAULT_VARIANTS: Variants = {
   kingThirteen: false,
   sevenAnyPawns: false,
   rescueExit: false,
+  rebondissements: false,
 };
 
 /**
@@ -88,6 +146,8 @@ export interface LogEntry {
   /** Texte en français ; "@3" est remplacé par le nom du joueur à la place 3. */
   text: string;
   card: Card;
+  /** Une carte Rebondissement a été jouée */
+  r?: CarteRebond;
 }
 
 /** Dernier coup joué, pour que chaque client rejoue la même animation. */
@@ -135,6 +195,8 @@ export interface GameState {
   lastMove: LastMove | '';
   /** Compteurs de la partie (captures, sorties) par place. */
   stats: GameStats;
+  /** Les cartes Rebondissement ; '' quand la variante n'est pas jouée. */
+  rebond: Rebond | '';
   /** Début de la partie (ms), fixé par l'appelant ; 0 si inconnu. */
   startedAt: number;
   /** Incrémenté à chaque modification (contrôle de concurrence côté Firebase). */

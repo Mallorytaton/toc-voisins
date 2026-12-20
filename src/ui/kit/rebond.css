@@ -1,0 +1,36 @@
+/* Les cartes Rebondissement (maquette « TOC, les nouvelles cartes ») : 300 × 486, mises à l'échelle d'un bloc. */
+.rb-carte { position: relative; flex: none; }
+.rb-carte__in { position: absolute; left: 0; top: 0; width: 300px; height: 486px; box-sizing: border-box; transform-origin: 0 0; padding: 10px; display: flex; flex-direction: column; gap: 9px;
+  border: 4px solid var(--ink); border-radius: 20px; background: var(--f); color: var(--ink); box-shadow: 6px 7px 0 var(--ink); text-align: left; }
+.rb-carte__haut { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 24px; color: var(--fe); }
+.rb-carte__haut > b { font: 900 11px/1 var(--text); letter-spacing: .08em; text-transform: uppercase; }
+.rb-carte__haut > span { font: 800 11px/1.1 var(--text); text-align: right; }
+.rb-dessin { display: block; flex: none; height: 190px; box-sizing: border-box; border: 3px solid var(--ink); border-radius: 12px; background: var(--nuit) center / cover no-repeat; }
+.rb-carte h3 { margin: 2px 0 0; font: 400 36px/1 var(--fx); letter-spacing: .03em; color: #fff; text-shadow: var(--stroke-3), 5px 6px 0 var(--ink); white-space: nowrap; }
+.rb-carte p { margin: 0; flex: 1; padding: 11px 12px; border: 3px solid var(--ink); border-radius: 12px; background: var(--paper); font: 600 15.5px/1.36 var(--text); text-wrap: pretty; }
+.rb-dos { position: relative; flex: none; box-sizing: border-box; border: calc(4px * max(.5, var(--e))) solid var(--ink); border-radius: calc(20px * var(--e)); background: var(--nuit) center / cover no-repeat; }
+.rb-mini { display: block; width: 54px; height: 76px; box-sizing: border-box; border: 3px solid var(--ink); border-radius: 9px; background: var(--f, var(--nuit)) center / cover no-repeat; box-shadow: 0 0 0 3px var(--f, var(--jaune)), 0 0 0 6px var(--ink); }
+
+/* ---- La feuille « Rebondissements » : le principe, puis les 11 cartes qui défilent sous le pouce ---- */
+.sheet--rebonds { padding-left: 0; padding-right: 0; max-height: 94dvh; background: var(--nuit); color: #fff; }
+.sheet--rebonds > * { margin-left: 18px; margin-right: 18px; }
+.rb-titre { align-self: flex-start; font: 400 44px/.95 var(--fx); letter-spacing: .02em; color: var(--jaune); text-shadow: var(--stroke-3), 5px 6px 0 var(--ink); rotate: -2deg; }
+.rb-intro { font: 600 14.5px/1.42 var(--text); color: #fff; }
+.rb-defile { display: flex; gap: 18px; margin: 0; padding: 6px 24px 16px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; }
+.rb-defile::-webkit-scrollbar { display: none; }
+.rb-defile > * { scroll-snap-align: center; }
+.rb-points { display: flex; justify-content: center; gap: 6px; margin-top: -10px; }
+.rb-points > i { width: 9px; height: 9px; box-sizing: border-box; border: 2px solid var(--ink); border-radius: 50%; background: rgba(255, 255, 255, .4); transition: scale .2s, background .2s; }
+.rb-points > i.on { scale: 1.45; background: var(--f); }
+.rb-regles { display: flex; flex-direction: column; gap: 12px; }
+.rb-regles > section { padding: 13px 15px 14px; border: 3px solid var(--ink); border-radius: 16px; background: var(--paper); color: var(--ink); box-shadow: 4px 5px 0 var(--ink); }
+.rb-regles h4 { margin: 0 0 8px; font: 400 23px/1 var(--fx); letter-spacing: .03em; }
+.rb-regles ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 7px; font: 600 13.5px/1.38 var(--text); }
+.rb-regles li { display: flex; gap: 10px; }
+.rb-regles li::before { content: ''; flex: none; width: 11px; height: 11px; margin-top: 4px; box-sizing: border-box; border: 2.5px solid var(--ink); border-radius: 50%; background: var(--p); }
+/* L'interrupteur de la variante, en tête des règles de la salle : Toc masqué annonce la couleur */
+.variant.variant--rebond { position: relative; background: var(--nuit); color: #fff; overflow: hidden; padding: 10px 12px 10px 70px; min-height: 74px; }
+.variant--rebond > .rb-dos { position: absolute; left: 10px; top: 8px; rotate: -6deg; }
+.variant.variant--rebond .variant__text > b { font: 400 22px/1 var(--fx); letter-spacing: .03em; color: var(--jaune); }
+.variant.variant--rebond .variant__text > span { color: #fff; }
+.rb-voir { align-self: flex-start; margin: -2px 0 2px; padding: 4px 2px; border: none; background: none; cursor: pointer; font: 800 13px/1 var(--text); color: var(--rouge-txt); text-decoration: underline; text-underline-offset: 3px; }

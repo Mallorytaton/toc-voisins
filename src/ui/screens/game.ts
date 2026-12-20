@@ -7,7 +7,9 @@ import {
   splitTable, stepsOf,
 } from '../../app/seven';
 import {
-  type Card, type GameState, type Move, type PawnRef, type Rank, HOME_SIZE, applyMove, botMove, homeEntry, homeIndex, inHome, isLap, isRescue, leavesHome, legalMovesFor, partner, rankOf, rescuePawn, sameRef, stepForward, teamOf, trackLen, DEAL_CYCLE, decksFor,
+  type Card, type CarteRebond, type Effet, type EvtRebond, type GameState, type Move, type PawnRef, type Rank, type RebondAction, HOME_SIZE, NOM_REBOND, applyMove, arriereDe, botMove, botRebond,
+  controlledSeat, defausseUne, dernierEvt, enQuart, gene, homeEntry, homeIndex, inHome, isLap, isRescue, leavesHome, legalMovesFor, partner, progressAt, quartDe, rankOf, rebondActions, rebondTenu,
+  refusRebond, rescuePawn, sameRef, stepForward, teamOf, trackLen, DEAL_CYCLE, decksFor,
 } from '../../engine';
 import { type Fx, playFx } from '../board/fx';
 import { FLAT, SEATED, type Tilt, armOf, geom, pawnXY, planeShift, projector, seatedAvs, shiftCss, tilted, trackIndex } from '../board/geom';
@@ -22,6 +24,9 @@ import { type Humeur, regarder, setHumeur } from '../kit/perso';
 import { boomFx } from '../board/boom';
 import { type Pose as PoseCarte, cartes3d } from '../board/cartes3d';
 import { etincelles } from '../board/etincelles';
+import * as Rb from '../board/rebonds';
+import { carteRebond, chargerRebonds, dosRebond, familleDe, miniRebond, raison } from '../kit/rebond';
+import { choix, ecrire, lire } from '../kit/recette';
 import { openRulesSheet } from './rules';
 import { music, musicTension, sfx, soundSettings } from '../sound';
 import { type Haptic, canTick, haptic, tickUnder } from '../haptics';
@@ -58,6 +63,8 @@ const r1 = (n: number) => Math.round(n * 10) / 10;
 const key = (r: PawnRef) => `${r.s}.${r.i}`;
 const JOKER_ORDER: Rank[] = ['A', 'K', 'Q', 'J', '10', '9', '8', '7', '6', '5', '4', '3', '2'];
 const RANK_SHORT: Partial<Record<Rank, string>> = { K: 'R', Q: 'D', J: 'V' };
+/** « les billes jaunes » */
+const BILLES_DE = { coral: 'rouges', blue: 'bleues', yellow: 'jaunes', teal: 'turquoises', violet: 'violettes', rose: 'roses' } as const;
 /** Trous de la maison, du bout du bras vers le centre */
 const HOME_HOLES = ['1er trou', '2e trou', '3e trou', 'fond'];
 
@@ -81,8 +88,12 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
   // Plateau peint (boutique, à 4) : la photo du plateau, tournée pour que sa couleur soit en bas.
   const pg = !watching && N === 4 && lookOf(draftProfile().look).plateau === 'peint' ? paintedGeom(SEAT_COLORS[4][me]) : null;
   /** Le plateau dans son plan (trous, fonds teintés) ; `g`, plus bas, donne les mêmes positions vues à l'écran. */
-  const flat = pg ? pg.g : geom(N);
+  let flat = pg ? pg.g : geom(N);
   const L = trackLen(N);
+  /** Quart de tour (Rebondissement) : le plateau a tourné d'une place, les billes du voisin de gauche sont devant soi. */
+  let pivot: 0 | 1 = 0;
+  /** La place dont les billes sont en bas du plateau. */
+  const vu = () => (me + pivot) % N;
   const Z = N === 4
     ? { hs: 12, ss: 15, rs: 12, ps: pg ? 17 : 16.5, av: pg ? 32 : 50, lift: 11 }
     : { hs: 10.5, ss: 13, rs: 10.5, ps: 13.5, av: 34, lift: 8 };
@@ -312,6 +323,8 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     h('div', { class: 'g-dots', style: { right: -170, top: -150 } }),
     h('div', { class: 'g-case', 'aria-hidden': 'true' }, ground),
   );
+  // Trêve : la case devient un ciel ; Marche arrière : des chevrons y défilent à l'envers.
+  if (view.rebond) stage.append(h('div', { class: 'g-ciel', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), h('div', { class: 'g-recule', 'aria-hidden': 'true' }));
 
   // ---------- Barre du haut ----------
   // La manche et la donne : un récitatif jaune à cheval sur le coin de la case. Le toucher montre les derniers coups.
@@ -334,7 +347,9 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
   const journalBtn = roundEl;
   // La barre, comme sur la maquette : la pause à gauche, le score des équipes à droite (à 6, il a trois cases et se resserre).
   // Les règles et les derniers coups sont aussi dans la pause.
-  const gTop = h('div', { class: 'g-top' + (N === 6 ? ' g-top--six' : '') }, pauseButton(() => openPause()), turnEl, scoreEl);
+  // Entre les deux : les Rebondissements en cours (toucher l'un d'eux le montre en grand).
+  const effetsEl = h('div', { class: 'g-effets' });
+  const gTop = h('div', { class: 'g-top' + (N === 6 ? ' g-top--six' : '') }, pauseButton(() => openPause()), effetsEl, turnEl, scoreEl);
   stage.append(gTop, roundEl, journal);
 
   // ---------- Plateau ----------
@@ -352,13 +367,16 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
   const center = N === 4 ? (pg ? { x: 95, s: 170 } : { x: 105, s: 150 }) : { x: 122, s: 116 };
   // Le plan du plateau (bois, feutre, trous, pioche) est incliné d'un bloc par le navigateur ;
   // les billes, les persos et les effets restent debout, posés aux positions vues à l'écran (g).
-  const plane = h('div', { class: 'board__plane' },
+  // Le socle : ce qui tourne avec le plateau (le bois, les trous, les couleurs). La pioche et les ombres restent en place.
+  const socle = h('div', { class: 'board__socle' },
     h('div', { class: 'board__wood' }),
     h('div', { class: 'board__center', style: { left: center.x, top: center.x, width: center.s, height: center.s } }));
+  const plane = h('div', { class: 'board__plane' }, socle);
+  const photo = pg ? h('div', { class: 'board__photo', style: { backgroundImage: `url(${import.meta.env.BASE_URL}plateaux/peint.jpg)`, transform: `rotate(${pg.turn}deg)` } }) : null;
   if (pg) {
     // La photo porte déjà les trous, les maisons et les réserves : on ne dessine que les billes par-dessus.
     board.classList.add('board--painted');
-    plane.append(h('div', { class: 'board__photo', style: { backgroundImage: `url(${import.meta.env.BASE_URL}plateaux/peint.jpg)`, transform: `rotate(${pg.turn}deg)` } }));
+    socle.append(photo!);
   }
   // Le plateau sculpté dans Blender (blender/plateau.py) : une image posée sur le plan, transparente là où la couleur des
   // joueurs doit apparaître. Le dessin d'origine reste dessous : il s'affiche si l'image manque.
@@ -371,36 +389,44 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     board.classList.add('board--rendu');
   };
   const rpads: HTMLElement[] = [], lpads: HTMLElement[] = [];
+  /** Ce qui porte la couleur du joueur assis sur chaque bras : sa réserve, sa maison, puis ses trous. */
+  const duBras: HTMLElement[][] = Array.from({ length: N }, () => []);
+  /** La place dont les billes sont sur ce bras. */
+  const placeDuBras = (arm: number) => (arm - armOf(N, vu(), 0) + N) % N;
   flat.arms.forEach((am, arm) => {
-    const s = (arm - armOf(N, me, 0) + N) % N; // place assise sur ce bras
-    const c = tint(s);
     const pad = (b: typeof am.rpad) =>
-      h('div', { class: 'pad', style: { left: b.x, top: b.y, width: b.w, height: b.h, borderRadius: b.r, background: c.c, transform: `rotate(${b.rot}deg)` } });
-    const rp = pad(am.rpad);
-    const lp = pad(am.lpad);
+      h('div', { class: 'pad', style: { left: b.x, top: b.y, width: b.w, height: b.h, borderRadius: b.r, transform: `rotate(${b.rot}deg)` } });
+    duBras[arm].push(pad(am.rpad), pad(am.lpad));
+    socle.append(...duBras[arm]);
+  });
+  const colorer = () => duBras.forEach(([rp, lp, ...trous], arm) => {
+    const s = placeDuBras(arm), c = tint(s);
+    rp.style.background = lp.style.background = c.c;
     rpads[s] = rp;
     lpads[s] = lp;
-    plane.append(rp, lp);
+    for (const t of trous) { t.style.setProperty('--c', c.c); t.style.setProperty('--d', c.d); t.style.setProperty('--l', c.l); }
   });
   /** Un trou du plateau. kind : départ (blanc, cerclé de la couleur du joueur), maison ou réserve (à sa couleur). */
-  const hole = (x: number, y: number, z: number, kind = '', c?: { c: string; d: string; l: string }) =>
-    h('div', { class: 'hole' + (kind ? ' hole--' + kind : ''), style: { left: r1(x - z / 2), top: r1(y - z / 2), width: z, height: z, ...(c ? { '--c': c.c, '--d': c.d, '--l': c.l } : {}) } });
-  flat.track.forEach(([x, y], i) => {
-    const arm = Math.floor(i / 16), st = i % 16 === flat.sj;
-    const c = tint((arm - armOf(N, me, 0) + N) % N);
-    plane.append(st ? hole(x, y, Z.ss, 'start', c) : hole(x, y, Z.hs));
-  });
+  const hole = (x: number, y: number, z: number, kind = '', arm = -1) => {
+    const t = h('div', { class: 'hole' + (kind ? ' hole--' + kind : ''), style: { left: r1(x - z / 2), top: r1(y - z / 2), width: z, height: z } });
+    if (arm >= 0) duBras[arm].push(t);
+    socle.append(t);
+  };
+  flat.track.forEach(([x, y], i) => (i % 16 === flat.sj ? hole(x, y, Z.ss, 'start', Math.floor(i / 16)) : hole(x, y, Z.hs)));
   flat.lanes.forEach((ln, arm) => {
-    const c = tint((arm - armOf(N, me, 0) + N) % N);
-    ln.forEach(([x, y]) => plane.append(hole(x, y, Z.hs, 'home', c)));
-    flat.res[arm].forEach(([x, y]) => plane.append(hole(x, y, Z.rs, 'res', c)));
+    ln.forEach(([x, y]) => hole(x, y, Z.hs, 'home', arm));
+    flat.res[arm].forEach(([x, y]) => hole(x, y, Z.rs, 'res', arm));
   });
+  colorer();
+  if (rendu) socle.append(rendu);
   // Les ombres des billes, à plat sur le bois : elles restent au sol quand la bille se soulève ou s'envole.
-  if (rendu) plane.append(rendu);
   const shadeLayer = h('div', { class: 'board__shades', 'aria-hidden': 'true' });
   // Sur le bois : la défausse (une carte à plat) et l'ombre de la pioche. La pioche elle-même est un paquet en volume.
   const pileOf = (...kids: HTMLElement[]) => h('div', { class: 'pile', style: { transform: `scale(${N === 4 ? (pg ? 1 : 0.88) : 0.72})` } }, ...kids);
   plane.append(shadeLayer, pileOf(h('b', { class: 'pback-ombre' }), discard));
+  // Rebondissements : leur petit paquet, entre la pioche et la défausse.
+  const paquetRebond = view.rebond ? dosRebond(27) : null;
+  if (paquetRebond) { paquetRebond.classList.add('pile__rebond'); plane.append(pileOf(paquetRebond)); void chargerRebonds(); }
   // La pioche en volume : des cartes empilées au-dessus du bois (leurs tranches), la carte « TOC » et son compteur tout en haut.
   const deck = h('div', { class: 'board__deck', 'aria-hidden': 'true' },
     ...[1, 3, 5].map((j) => h('i', { style: { '--j': j } }, pileOf(h('b', { class: 'pback-tranche' })))),
@@ -531,7 +557,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
   /** Une bille : son élément, son ombre sur le bois, sa position à l'écran (regard droit devant) et dans le plan du plateau. */
   type PawnEl = { outer: HTMLElement; inner: HTMLElement; shade: HTMLElement; y: number; fx: number; fy: number; vol?: boolean; tours?: number };
   const pawnEls = new Map<string, PawnEl>();
-  const xy = (s: number, i: number, p: number) => pawnXY(g, me, s, i, p);
+  const xy = (s: number, i: number, p: number) => pawnXY(g, vu(), s, i, p);
   for (let s = 0; s < N; s++)
     for (let i = 0; i < 4; i++) {
       const inner = bille3d(billeSkin(bille(SEAT_COLORS[N][s], { size: Z.ps }), lookOfSeat(s)?.bille), lookOfSeat(s)?.bille);
@@ -561,7 +587,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     const [x, y] = xy(s, i, p);
     if (e.vol) { e.vol = false; e.inner.style.transform = e.shade.style.opacity = e.shade.style.scale = ''; }
     e.y = y;
-    [e.fx, e.fy] = pawnXY(flat, me, s, i, p);
+    [e.fx, e.fy] = pawnXY(flat, vu(), s, i, p);
     // Son ombre, à plat sur le bois, du côté opposé à la lumière : elle suit la bille au sol, pas son soulèvement.
     const d = Z.ps * pawnBoost(), sw = d * 0.95, sh = d * (tiltFor().deg ? 0.66 : 0.86);
     e.shade.style.transition = dur ? `left ${dur}ms ease-out, top ${dur}ms ease-out` : 'none';
@@ -629,7 +655,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
   // ---------- Persos ----------
   // Chaque joueur est une bille à visage, posée autour du plateau là où elle ne cache aucun trou.
   // Son humeur suit la partie : elle réfléchit à son tour, panique quand on la vise, enrage quand on la renvoie.
-  type SeatEl = { root: HTMLElement; don: HTMLElement; pulse: HTMLElement; spin: HTMLElement; cards: HTMLElement; chip: HTMLElement; face: HTMLElement; char: typeof src.players[number]['char']; color: typeof src.players[number]['color']; flip: boolean };
+  type SeatEl = { root: HTMLElement; rb: HTMLElement; don: HTMLElement; pulse: HTMLElement; spin: HTMLElement; cards: HTMLElement; chip: HTMLElement; face: HTMLElement; char: typeof src.players[number]['char']; color: typeof src.players[number]['color']; flip: boolean };
   const avEls: SeatEl[] = [];
   for (let s = 0; s < N; s++) {
     const size = Z.av, isMe = s === me && !watching;
@@ -643,10 +669,12 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     const name = h('span', { class: 'seat-av__name' }, pl.name, cards);
     const face = avatar(pl.char, pl.color, size);
     const don = h('span', { class: 'seat-av__don' + (N === 6 ? ' seat-av__don--six' : ''), role: 'img' });
+    // Il tient un Rebondissement : on ne sait pas lequel.
+    const rbEl = h('i', { class: 'seat-av__rb', hidden: true, role: 'img', 'aria-label': 'Tient un Rebondissement', style: { backgroundImage: fondImage('rebond-dos') } });
     // Ton perso n'est pas dessiné sur ton téléphone, comme sur la maquette : la consigne te parle (« À toi, Frédo ! »).
     const rootAv = h('div', { class: 'seat-av', hidden: isMe, style: { width: size, height: size, '--c': tint(s).c, '--d': tint(s).d } },
-      pulse, spin, face, don, h('div', { class: 'seat-av__tags' }, name, chip));
-    avEls[s] = { root: rootAv, don, pulse, spin, cards, chip, face, char: pl.char, color: pl.color, flip: false };
+      pulse, spin, face, don, rbEl, h('div', { class: 'seat-av__tags' }, name, chip));
+    avEls[s] = { root: rootAv, rb: rbEl, don, pulse, spin, cards, chip, face, char: pl.char, color: pl.color, flip: false };
     avLayer.append(rootAv);
   }
   /** Le haut et le bas des trous à l'écran (repère du plateau) : les noms et les bulles restent au-dessus ou en dessous. */
@@ -704,6 +732,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     // Le sol est sous la dalle : le coin du cadre du plateau, vu depuis l'intérieur de la case (bord de 3 px).
     ground.style.transform = rest ? '' : shiftCss(planeShift(t0, t1, -SLAB, [BOARD_X - 8, BOARD_Y - 81]));
     pawnEls.forEach((e) => leanPawn(e, live));
+    placerEffets();
     // Le reflet des billes glisse un peu avec le regard.
     pawnLayer.style.setProperty('--hx', rest ? '0%' : r1(x * 9) + '%');
     pawnLayer.style.setProperty('--hy', rest ? '0%' : r1(-y * 8) + '%');
@@ -1028,7 +1057,8 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     coach.classList.add('g-coach--pop');
   };
   if (src.initiation) setCoach('content');
-  const hintEl = h('div', { class: 'g-hint', 'aria-live': 'polite' }, hintT, hintS, tipBtn, changeCard);
+  const voirCarte = tickUnder(h('button', { class: 'g-tip', type: 'button', hidden: true, onclick: () => { tap('touche'); montrerCarte(); } }, 'Voir la carte'));
+  const hintEl = h('div', { class: 'g-hint', 'aria-live': 'polite' }, hintT, hintS, tipBtn, changeCard, voirCarte);
   // Le 7 : son tableau de partage et ses choix, sous la consigne (jamais sur le plateau).
   const svPanel = h('div', { class: 'sv', hidden: true });
   const actions = h('div', { class: 'g-actions' }, src.initiation ? coach : emoteBtn, hintEl, playBtn, svPanel);
@@ -1038,8 +1068,10 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
   // L'échange : la carte de ton partenaire t'attend ici, face cachée.
   const recueMot = h('span');
   const recue = h('div', { class: 'g-recue', hidden: true, role: 'img', 'aria-label': 'La carte de ton partenaire, face cachée' }, cardBack(), recueMot);
-  stage.append(actions, recue, hand);
-  lowEls.push(actions, recue, hand, drawer);
+  // Ta carte Rebondissement : au-dessus de la main, à portée de pouce, jamais sur le plateau.
+  const rebondBtn = tickUnder(h('button', { class: 'g-rebond', type: 'button', hidden: true, onclick: () => onRebond() }));
+  stage.append(actions, recue, hand, rebondBtn);
+  lowEls.push(actions, recue, hand, rebondBtn, drawer);
   root.classList.toggle('with-drawer', drawerOn);
   layoutHook = () => {
     if (!drawerOn) return;
@@ -1061,6 +1093,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
   /** Les trois réactions sous le pouce (les autres sont derrière le bouton rond). */
   const QUICK = ['Bien joué !', 'Oh là là !', 'Aïe…'];
   const pliCase = h('div', { class: 'pli__case', 'aria-hidden': 'true' }, h('i'), h('b'), h('b'), h('u'));
+  if (view.rebond) pliCase.insertBefore(h('div', { class: 'g-ciel' }, h('i'), h('i'), h('i')), pliCase.lastChild).after(h('div', { class: 'g-recule' }));
   const pliTete = h('div', { class: 'pli__tete' });
   const pliPlateau = h('div', { class: 'pli__plateau' });
   const pliJoueurs = h('div', { class: 'pli__joueurs' });
@@ -1143,7 +1176,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     if (!fold) return;
     const round = `Manche ${Math.floor(view.dealNo / 3) + 1} · Donne ${(view.dealNo % 3) + 1}`;
     pliFilTitre.textContent = fold === 'book' ? `${round} · Le fil des coups` : 'Le fil des coups';
-    const moves = view.log.filter((e) => e.card || /défausse/.test(e.text)).slice(-(fold === 'book' ? 3 : 4));
+    const moves = view.log.filter((e) => e.card || e.r || /défausse/.test(e.text)).slice(-(fold === 'book' ? 3 : 4));
     const turn = view.phase === 'play' ? view.turn : -1;
     const key = [fold, foldShape, view.dealNo, view.phase, turn, ...moves.map((e) => `${e.seat}${e.card}${e.text}`)].join('|');
     if (key === filKey) return;
@@ -1154,7 +1187,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
         return h('div', { class: 'pli__coup' },
           avatar(avEls[e.seat].char, avEls[e.seat].color, 28),
           h('span', null, h('b', null, nameOf(e.seat)), ' ' + logText(e.text, e.seat)),
-          c && h('em', { style: { color: c.k === 'X' ? 'var(--violet-d)' : c.red ? 'var(--card-red)' : 'var(--ink)' } }, c.r));
+          c ? h('em', { style: { color: c.k === 'X' ? 'var(--violet-d)' : c.red ? 'var(--card-red)' : 'var(--ink)' } }, c.r) : e.r && h('em', { style: { color: 'var(--rouge)' } }, '★'));
       }),
       ...(moves.length ? [] : [h('span', { class: 'pli__vide' }, 'Aucun coup pour l’instant.')]),
       ...(turn >= 0 ? [h('div', { class: 'pli__coup pli__coup--tour' },
@@ -1235,8 +1268,11 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
       pliTete.append(gTop, roundEl);
       pliPlateau.append(frame);
       pliRecit.append(...(src.initiation ? [coach] : []), hintEl);
-      pliActions.append(tipBtn, changeCard, playBtn);
+      pliActions.append(tipBtn, changeCard, voirCarte, playBtn);
       pliCartes.append(hand, recue, svPanel);
+      // Ta carte Rebondissement partage la ligne de la consigne ; les effets en cours, un coin libre du plateau.
+      pliRecit.append(rebondBtn);
+      pliDessus.append(effetsEl);
       hand.style.translate = '';
       pliMain.append(choicePop);
       stageTop.append(fxScreen, toastBox);
@@ -1256,7 +1292,8 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     pli.style.top = pli.style.height = '';
     root.prepend(frame);
     stage.append(gTop, roundEl, fxScreen, toastBox, emotePop, choicePop);
-    hintEl.append(tipBtn, changeCard);
+    gTop.insertBefore(effetsEl, turnEl);
+    hintEl.append(tipBtn, changeCard, voirCarte);
     actions.append(src.initiation ? coach : emoteBtn, hintEl, playBtn, svPanel);
     pliBavards.append(pliBoite, pliPuces, pliSaisie);
     for (const p of ['width', 'height', 'left', 'top', '--hk']) hand.style.removeProperty(p);
@@ -1344,10 +1381,12 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
    */
   type Way = 'home' | 'lap' | 'out' | 'discard';
   let way: Way | null = null;
-  const clearSel = () => { sel = null; sel2 = null; jokerAs = null; pick = null; target = null; svSel = []; svSteps = new Map(); svLaps = new Set(); tip = null; way = null; };
+  /** Ta carte Rebondissement est choisie : ce qu'elle vise (une bille, un adversaire, une carte de ta main). */
+  let rb: { ref?: PawnRef; a?: number; card?: Card } | null = null;
+  const clearSel = () => { rb = null; sel = null; sel2 = null; jokerAs = null; pick = null; target = null; svSel = []; svSteps = new Map(); svLaps = new Set(); tip = null; way = null; };
 
   const myHand = () => (watching ? [] : view.hands[me] ?? []);
-  const myTurn = () => !watching && !busy && view.phase === 'play' && view.turn === me;
+  const myTurn = () => !watching && !busy && view.phase === 'play' && view.turn === me && !(view.rebond && view.rebond.demande);
   // L'échange se choisit même pendant l'animation de distribution.
   const giving = () => !watching && view.phase === 'exchange' && !view.exchange[me];
   /** Sortie de secours permise à ce tour : deux donnes sans bille sortie, et toujours aucune carte pour sortir. */
@@ -1374,6 +1413,34 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     /** Les billes du partage choisi qui ont le choix entre rentrer et refaire un tour */
     choices: PawnRef[];
   }
+  /** Les façons de jouer sa carte Rebondissement (à ton rythme, on n'échange pas de cartes avec un absent). */
+  const rbActs = () => (myTurn() ? rebondActions(view).filter((x) => x.a === undefined || (src.joignable?.(x.a) ?? true)) : []);
+  /** Ce qu'il reste à choisir pour la jouer ; `action` : elle est prête. */
+  const rbPlan = () => {
+    if (!rb || !myTurn()) return null;
+    const q = rb, all = rbActs(), c = rebondTenu(view, me) as CarteRebond;
+    const va = (x: RebondAction, sauf = '') => (sauf === 'ref' || !q.ref || (!!x.ref && sameRef(x.ref, q.ref))) && (sauf === 'a' || q.a === undefined || x.a === q.a) && (sauf === 'card' || !q.card || x.card === q.card);
+    const refs: PawnRef[] = [], places: number[] = [], cartes: Card[] = [];
+    for (const x of all) {
+      if (x.ref && va(x, 'ref') && !refs.some((y) => sameRef(y, x.ref!))) refs.push(x.ref);
+      if (x.a !== undefined && va(x, 'a') && !places.includes(x.a)) places.push(x.a);
+      if (x.card && va(x, 'card') && !cartes.includes(x.card)) cartes.push(x.card);
+    }
+    // Un seul choix possible : il est déjà fait.
+    if (refs.length === 1) q.ref = refs[0];
+    if (places.length === 1) q.a = places[0];
+    const reste = all.filter((x) => va(x));
+    return { c, refs: c === 'evasion' ? [] : refs, places, cartes, action: reste.length === 1 ? reste[0] : null };
+  };
+  /** Toucher sa carte Rebondissement : la choisir (à son tour), ou la lire en grand. */
+  const onRebond = () => {
+    tap('carte');
+    setEmotes(false);
+    if (rb) clearSel();
+    else if (rbActs().length) { clearSel(); rb = {}; }
+    else return montrerCarte();
+    render();
+  };
   interface Plan {
     moves: Move[];
     chosen: Move | null;
@@ -1509,7 +1576,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
   /** Le 7 ne peut que faire refaire un tour : le tour, ou la défausse (les mêmes mots qu'avec les autres cartes). */
   const askEl = () => h('div', { class: 'chips sv-ask' }, ...(['lap', 'discard'] as const).map((w) =>
     h('button', { type: 'button', 'aria-pressed': String(way === w), onclick: () => { tap('touche'); way = w; render(); } },
-      w === 'discard' && !view.variants.discardOne ? 'Défausser ma main' : WAY_LABEL[w])));
+      w === 'discard' && !defausseUne(view) ? 'Défausser ma main' : WAY_LABEL[w])));
   /** Le 7 à l'écran : sa question d'abord (un tour ou la défausse), puis le partage. null tant que la question n'a pas sa réponse. */
   const sevenShown = (pl: Plan) => (pl.seven && (!pl.ways || way === 'lap') ? pl.seven : null);
   const renderSeven = (pl: Plan) => {
@@ -1603,6 +1670,12 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
   };
 
   const onPawn = (r: PawnRef) => {
+    if (rb) {
+      if (!rbPlan()?.refs.some((x) => sameRef(x, r))) return;
+      rb.ref = r;
+      tap('bille');
+      return render();
+    }
     const pl = plan();
     tip = null; // le joueur choisit lui-même : l'explication de l'astuce ne vaut plus
     if (pl.targets.some((t) => sameRef(t, r))) target = r;
@@ -1720,6 +1793,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
   const preview = (pl: Plan) => {
     pathLayer.replaceChildren();
     ghostLayer.replaceChildren();
+    if (rb) return previewRebond();
     if (!watching && pl.seven) return previewShares(sevenShown(pl));
     const m = watching ? aimedMove() : pl.chosen;
     const sevenSplit = watching ? aimedSplit() : [];
@@ -1744,7 +1818,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     };
     const dots = (s: number, ps: number[]) => ps.slice(0, -1).forEach((p, k) => {
       if (inHome(N, p)) return;
-      const [x, y] = g.track[trackIndex(g, me, s, p)], dz = Z.hs * 0.5;
+      const [x, y] = g.track[trackIndex(g, vu(), s, p)], dz = Z.hs * 0.5;
       pathLayer.append(h('div', { class: 'path-dot', style: { left: r1(x - dz / 2), top: r1(y - dz / 2), width: r1(dz), height: r1(dz), animation: `tocPath 1.1s ease-in-out ${((k + 1) * 0.07).toFixed(2)}s infinite` } }));
     });
     if (m.kind === 'exit') ghost(m.pawn.s, m.pawn.i, 0);
@@ -1774,7 +1848,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     const ps = walk(from, steps, lap), tone = o.off ? ' path-dot--off' : row < 0 ? '' : ' path-dot--r' + row;
     ps.slice(0, -1).forEach((p, j) => {
       if (inHome(N, p)) return;
-      const [x, y] = g.track[trackIndex(g, me, r.s, p)], dz = Z.hs * 0.5;
+      const [x, y] = g.track[trackIndex(g, vu(), r.s, p)], dz = Z.hs * 0.5;
       pathLayer.append(h('div', { class: 'path-dot' + tone, style: { left: r1(x - dz / 2), top: r1(y - dz / 2), width: r1(dz), height: r1(dz), animation: `tocPath 1.1s ease-in-out ${((j + 1) * 0.07).toFixed(2)}s infinite` } }));
     });
     const [x, y] = xy(r.s, r.i, ps[ps.length - 1]), z = Z.ps + 8;
@@ -1813,6 +1887,15 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
       src.give(card);
       return;
     }
+    if (rb) {
+      const x = rbPlan()?.action;
+      if (!x) return;
+      tap('jouer');
+      clearSel();
+      render();
+      src.rebondir(x);
+      return;
+    }
     const pl = plan();
     if (!pl.chosen) return;
     tap('jouer');
@@ -1827,6 +1910,14 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
   };
   const suggest = () => {
     if (!myTurn()) return;
+    // Sa carte Rebondissement serait un bon coup : elle est choisie, prête à jouer.
+    const carte = rbActs().length ? botRebond(view, () => 0.5) : null;
+    if (carte && (carte.a === undefined || (src.joignable?.(carte.a) ?? true))) {
+      tap('touche');
+      clearSel();
+      rb = { ref: carte.ref, a: carte.a, card: carte.card };
+      return render();
+    }
     const m = botMove(view, () => 0.5, 0);
     if (!m) return;
     tap('touche');
@@ -1894,13 +1985,13 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     .replace(/un pion/g, 'une bille').replace(/ses pions/g, 'ses billes').replace(/pion/g, 'bille')
     .replace(/@(\d+)/g, (_, k: string) => nameOf(Number(k)));
   const journalRows = (count: number) => {
-    const moves = view.log.filter((e) => e.card || /défausse/.test(e.text)).slice(-count).reverse();
+    const moves = view.log.filter((e) => e.card || e.r || /défausse/.test(e.text)).slice(-count).reverse();
     return moves.length ? moves.map((e) => {
         const c = e.card ? cardLook(e.card, view.variants) : null;
         return h('div', { class: 'g-journal-row' },
           h('i', { style: { background: tint(e.seat).c } }),
           h('span', { class: 'g-journal-text' }, h('b', null, nameOf(e.seat)), ' ' + logText(e.text, e.seat)),
-          c && h('span', { class: 'g-journal-card', style: { color: c.red ? '#e5482a' : '#2b2a3d' } }, c.r + c.s));
+          c ? h('span', { class: 'g-journal-card', style: { color: c.red ? '#e5482a' : '#2b2a3d' } }, c.r + c.s) : e.r && h('span', { class: 'g-journal-card', style: { color: familleDe(e.r).fond === '#ffcf1f' ? '#e3a700' : familleDe(e.r).fond } }, '★'));
       }) : [h('span', { class: 't-body' }, 'Aucun coup pour l’instant.')];
   };
   const renderJournal = () => {
@@ -2077,13 +2168,15 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
       e.root.classList.toggle('seat-av--turn', active);
       e.root.classList.toggle('seat-av--wait', view.phase === 'play' && !active);
       e.cards.textContent = ` · ${view.hands[s]?.length ?? 0}`;
+      const tient = !!view.rebond && !!view.rebond.tenus[s] && !enVol.has(s);
+      e.rb.hidden = !tient;
       e.root.classList.toggle('seat-av--off', !src.players[s].online && !src.players[s].bot && (watching || s !== me));
       rpads[s].classList.toggle('pad--glow', active);
       // Pliant : la fiche du joueur dit la même chose (ses cartes, ses billes rentrées, son tour).
       const f = fold ? ficheEls.get(s) : undefined;
       if (f) {
         const n = view.hands[s]?.length ?? 0, home = view.pawns[s].filter((pw) => inHome(N, pw.p)).length;
-        f.cards.textContent = `${n} carte${n > 1 ? 's' : ''}`;
+        f.cards.replaceChildren(`${n} carte${n > 1 ? 's' : ''}`, ...(tient ? [miniRebond('?')] : []));
         f.dots.setAttribute('aria-label', `${home} bille${home > 1 ? 's' : ''} rentrée${home > 1 ? 's' : ''}`);
         [...f.dots.children].forEach((d, k) => d.classList.toggle('on', k < home));
         const tag = don === 'oui' ? 'A donné ✓' : don === 'non' ? 'Choisit…' : label || (s === partner(N, me) ? 'Avec toi' : '');
@@ -2162,28 +2255,36 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     const n = cards.length;
     const active = myTurn() || giving();
     // Cartes injouables : elles pâlissent, sauf si aucune carte ne se joue (il faut alors défausser).
-    const playable = new Set(myTurn() ? myMoves().filter((m) => m.kind !== 'discard').map((m) => m.card) : []);
+    // Avec une carte Rebondissement choisie, ce sont celles qu'elle peut viser.
+    const rp = rbPlan(), choisie = sel ?? (rb?.card ? Math.max(0, cards.indexOf(rb.card)) : null);
+    const playable = new Set(rp ? rp.cartes : myTurn() ? myMoves().filter((m) => m.kind !== 'discard').map((m) => m.card) : []);
     // Éventail : les cartes se serrent quand la main est pleine, la carte choisie sort du rang.
     const step = n > 1 ? Math.min(64, (STAGE_W - 28 - CARD_W) / (n - 1)) : 0;
-    const mid = sel ?? (n - 1) / 2;
+    const mid = choisie ?? (n - 1) / 2;
     // Pliant : les cartes sont à plat, en rangées (handSpot) ; la carte choisie sort du rang, son étoile derrière elle.
     const flatRow = !!fold;
-    handHalo.hidden = sel === null || !active;
-    if (sel !== null && flatRow) {
-      const [hx, hy] = handSpot(sel, n, true);
+    handHalo.hidden = choisie === null || !active;
+    if (choisie !== null && flatRow) {
+      const [hx, hy] = handSpot(choisie, n, true);
       handHalo.style.left = r1(hx - 24) + 'px';
       handHalo.style.top = r1(hy - 22) + 'px';
-    } else if (sel !== null) handHalo.style.left = r1(STAGE_W / 2 - CARD_W / 2 + (sel - (n - 1) / 2) * step - 24) + 'px';
+    } else if (choisie !== null) handHalo.style.left = r1(STAGE_W / 2 - CARD_W / 2 + (choisie - (n - 1) / 2) * step - 24) + 'px';
     // La main change de nombre de rangées (trois volets) : la grille se recale.
     if (flatRow && handGrid(n).rows !== handRows) requestAnimationFrame(() => { if (!disposed) fit(); });
     hand.replaceChildren(handHalo, ...cards.map((card, i) => {
       const dead = playable.size > 0 && !playable.has(card);
-      const m = i - (n - 1) / 2, on = sel === i || sel2 === i;
+      const m = i - (n - 1) / 2, on = choisie === i || sel2 === i;
       const el = playingCard(card, {
-        selected: on, ...view.variants,
+        selected: on, ...view.variants, arriere: arriereDe(view, me),
         onclick: () => {
           if (!active) { tap('refus'); return toast('Patience, c’est pas ton tour !'); }
-          tap(sel === i ? 'touche' : 'carte');
+          tap(choisie === i ? 'touche' : 'carte');
+          // La carte que vise ton Rebondissement (à donner, à transformer, à défausser).
+          if (rb && rp?.cartes.includes(card)) {
+            rb.card = rb.card === card ? undefined : card;
+            setEmotes(false);
+            return render();
+          }
           // Sortie de secours : une carte déjà choisie, la suivante est la 2e à défausser (la retoucher l'enlève).
           if (sel !== null && sel !== i && rescueOn()) {
             sel2 = sel2 === i ? null : i;
@@ -2216,6 +2317,8 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
       // Le 7 choisi annonce son partage en toutes lettres (son bandeau n'est plus recouvert par la carte voisine).
       if (on && rankOf(card) === '7') el.querySelector('.pcard__badge')!.textContent = '+7 partagé';
       el.classList.toggle('pcard--wait', !active);
+      el.classList.toggle('pcard--sosie', card.endsWith('9'));
+      if (miroir === card) el.classList.add('pcard--miroir');
       el.classList.toggle('pcard--dead', active && dead && !on);
       const ls = sel === null ? currentLesson() : null;
       if (ls && ls.ranks().includes(rankOf(card))) el.classList.add('pcard--coach');
@@ -2235,12 +2338,20 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
 
   const WAY_LABEL: Record<Way, string> = { home: 'Rentrer à la maison', lap: 'Refaire un tour', out: 'Ressortir de la maison', discard: 'Défausser' };
   const renderChoice = (pl: Plan) => {
+    const rp = rbPlan();
+    if (rp && rp.places.length > 1) {
+      choicePop.hidden = false;
+      choicePop.replaceChildren(h('span', { class: 'pop__title' }, rp.c === 'mains' ? 'Avec qui ?' : 'Chez qui ?'),
+        h('div', { class: 'chips' }, ...rp.places.map((p) =>
+          h('button', { type: 'button', class: 'rb-cible', 'aria-pressed': String(rb!.a === p), onclick: () => { tap('touche'); rb!.a = p; render(); } }, avatar(avEls[p].char, avEls[p].color, 30), nameOf(p)))));
+      return;
+    }
     if ((pl.ways?.length ?? 0) > 1 && !pl.seven) {
       choicePop.hidden = false;
       choicePop.replaceChildren(h('span', { class: 'pop__title' }, pl.ways!.includes('out') ? 'Ta bille est dans sa maison' : 'Ta bille est devant sa maison'),
         h('div', { class: 'chips' }, ...pl.ways!.map((w) =>
           h('button', { type: 'button', 'aria-pressed': String(way === w), onclick: () => { tap('touche'); way = w; render(); } },
-            w === 'discard' && !view.variants.discardOne ? 'Défausser ma main' : WAY_LABEL[w]))));
+            w === 'discard' && !defausseUne(view) ? 'Défausser ma main' : WAY_LABEL[w]))));
       return;
     }
     if (pl.jokerValues.length > 1) {
@@ -2260,11 +2371,12 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     && root.clientWidth > root.clientHeight;
   const rankName = (r: string) => (r === 'X' ? 'Joker' : RANK_SHORT[r as Rank] ?? r);
   /** Billes à choisir : les cibles du Valet une fois sa bille choisie, sinon les billes jouables. */
-  const padList = (pl: Plan) => (pick && pl.targets.length ? pl.targets : pl.cands);
+  const padList = (pl: Plan) => (rb ? rbPlan()?.refs ?? [] : pick && pl.targets.length ? pl.targets : pl.cands);
   const padHint = () => giving() ? `Choisis en bas la carte à passer à ${nameOf(partner(N, me))}.`
     : view.phase === 'exchange' ? `On attend ${view.exchange.flatMap((c, s) => (c || s === me ? [] : [nameOf(s)])).join(' et ') || 'les autres'}…`
       : view.phase !== 'play' ? 'Distribution des cartes…'
         : !myTurn() ? `Tour ${deNom(nameOf(view.turn))}…`
+          : rb ? 'Ton Rebondissement se joue en bas.'
           : sel === null ? 'À toi de jouer : choisis une carte en bas.' : 'Pas de bille à choisir avec cette carte : touche le bouton en bas.';
   let lastAim = 'null';
   const renderPad = (pl: Plan) => {
@@ -2325,7 +2437,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     const foot = h('span', { class: 'pad-panel__turn' }, 'Tourne le téléphone en portrait pour revoir le plateau.');
     // Le 7 : les billes portent leur lettre ; le tableau de partage est sous la consigne, comme en portrait.
     const sv = sevenShown(pl), all = pl.seven;
-    const what = all && !sv ? 'Un tour ou la défausse : choisis sous la consigne'
+    const what = rb ? 'Touche la bille à protéger' : all && !sv ? 'Un tour ou la défausse : choisis sous la consigne'
       : !sv ? (pick && pl.targets.length ? 'Touche la bille à échanger' : 'Touche la bille à jouer')
       : sv.pawns.length > 2 ? (sevenMax() > 2 ? 'Touche les billes qui avancent' : 'Touche la bille qui avance, ou deux billes pour partager')
         : sv.pawns.length > 1 ? 'Choisis le partage dans le tableau, sous la consigne' : 'Ta bille fait les 7 pas';
@@ -2333,7 +2445,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
       h('span', { class: 'pad-panel__hint' }, list.length ? what + (src.tableOn ? (all ? ' : mêmes lettres sur la tablette.' : ' : même numéro sur la tablette.') : '.') : padHint()),
       h('div', { class: 'pad-pawns' }, ...list.map((r, k) => {
         const sh = sv?.option?.shares.find((x) => sameRef(x.pawn, r));
-        const chosen = (!!pick && sameRef(pick, r)) || (!!sv && rowOf(sv, r) >= 0 && sv.pawns.length > 2) || !!sh || (!!target && sameRef(target, r));
+        const chosen = (!!rb?.ref && sameRef(rb.ref, r)) || (!!pick && sameRef(pick, r)) || (!!sv && rowOf(sv, r) >= 0 && sv.pawns.length > 2) || !!sh || (!!target && sameRef(target, r));
         return h('button', { class: 'pad-pawn' + (chosen ? ' pad-pawn--on' : ''), type: 'button', onclick: () => onPawn(r) },
           h('b', null, all ? letterOf(all, r) : String(k + 1)), bille(SEAT_COLORS[N][r.s], { size: 30 }),
           h('span', null, sv && sh ? shareWords(sv, sh) : where(r)));
@@ -2362,7 +2474,8 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     const aRecu = !watching && view.phase === 'exchange' && !!view.exchange[partner(N, me)];
     recue.hidden = !aRecu || layout === 'manette';
     if (aRecu) { recue.classList.remove('g-recue--partie'); recueMot.textContent = `De ${nameOf(partner(N, me))}`; }
-    const pl = plan();
+    const pl = plan(), rp = rbPlan();
+    renderRebond(aRecu);
     // Les persos dont une bille est visée par le coup préparé paniquent.
     const aim = watching ? aimedMove() : pl.chosen;
     threatened = new Set(aim && aim.kind !== 'discard' ? victimsOf(aim) : []);
@@ -2372,9 +2485,9 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     const sv = sevenShown(pl);
     pawnEls.forEach(({ outer, inner }, k) => {
       const [s, i] = k.split('.').map(Number), r = { s, i };
-      const isPick = !!pick && sameRef(pick, r) && pl.cands.length > 0;
+      const isPick = (!!pick && sameRef(pick, r) && pl.cands.length > 0) || (!!rp?.refs.length && !!rb?.ref && sameRef(rb.ref, r));
       const isTarget = !!target && sameRef(target, r);
-      const cand = pl.cands.some((c) => sameRef(c, r)) && (!pick || !!pl.seven);
+      const cand = (pl.cands.some((c) => sameRef(c, r)) && (!pick || !!pl.seven)) || !!rp?.refs.some((c) => sameRef(c, r));
       const tgt = pl.targets.some((t) => sameRef(t, r));
       const n = sv ? rowOf(sv, r) : -1;
       // L'anneau ne pulse que quand il faut choisir une bille (au 7 : plus de deux billes jouables).
@@ -2400,6 +2513,9 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     let t: string, sub: string, label = '';
     /** La consigne en plusieurs lignes (le partage du 7 : une ligne par bille) ; sinon `sub`. */
     let lines: HTMLElement[] | null = null;
+    /** Un grand chambard en cours colore la consigne ; la pastille dit quelles billes on joue. */
+    let ton = '', pastille = '';
+    const chambard = chambardPour(me);
     if (view.phase === 'over') { t = 'Partie terminée'; sub = 'Bien joué, tout le monde !'; }
     else if (view.phase === 'exchange') {
       if (!view.exchange[me] && sel === null && currentLesson()) {
@@ -2425,9 +2541,18 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
         sub = 'Tu seras prévenu·e quand ce sera ton tour.';
       } else {
         t = view.phase === 'play' && view.turn !== me ? `${nameOf(view.turn)} réfléchit…` : 'Beau coup…';
+        if (view.rebond && view.rebond.demande) t = `${NOM_REBOND[view.rebond.demande.c]}…`;
+        else if (sceneDe) t = `${NOM_REBOND[sceneDe.c]} !`;
         // Ton perso n'est pas à l'écran : c'est la consigne qui te dit quand tu es le suivant.
-        sub = view.phase === 'play' && nextSeat() === me ? 'Tu joues juste après : prépare ton coup.' : 'Prépare ton prochain coup.';
+        sub = view.rebond && view.rebond.demande ? 'Les cartes changent de main.' : view.phase === 'play' && nextSeat() === me ? 'Tu joues juste après : prépare ton coup.' : 'Prépare ton prochain coup.';
+        if (sceneDe) { sub = `${joueMot(sceneDe.par)} un Rebondissement.`; ton = familleDe(sceneDe.c).fond === '#3b5bff' ? 'bleu' : familleDe(sceneDe.c).fond === '#ff5433' ? 'rouge' : ''; }
+        else if (view.phase === 'play' && chambard && !(view.rebond && view.rebond.demande)) { sub = chambard.avant; ton = 'bleu'; pastille = chambard.pastille; }
       }
+    } else if (rp) {
+      t = NOM_REBOND[rp.c];
+      sub = consigneRebond(rp);
+      ton = familleDe(rp.c).fond === '#3b5bff' ? 'bleu' : familleDe(rp.c).fond === '#ff5433' ? 'rouge' : '';
+      if (rp.action) label = 'Jouer !';
     } else if (sel === null && currentLesson()) {
       const ls = currentLesson()!;
       setCoach(ls.mood);
@@ -2436,7 +2561,15 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     } else if (sel === null && rescueOn()) {
       t = 'Sortie de secours';
       sub = 'Deux donnes sans bille sortie : touche deux cartes à défausser pour en sortir une.';
-    } else if (sel === null) { t = `À toi, ${nick} !`; sub = 'Choisis une carte dans ta main.'; }
+    } else if (sel === null) {
+      t = `À toi, ${nick} !`;
+      sub = 'Choisis une carte dans ta main.';
+      const e = view.rebond ? view.rebond.evts[view.rebond.evts.length - 1] : undefined;
+      if (chambard) { sub = chambard.maintenant; ton = 'bleu'; pastille = chambard.pastille; }
+      else if (view.rebond && view.rebond.double === me) { t = 'Double page'; sub = 'Choisis ta première carte : tu en joues deux d’affilée.'; }
+      else if (e?.c === 'double' && e.par === me && view.lastMove && view.lastMove.seat === me) { t = 'Et de deux !'; sub = 'Choisis ta deuxième carte.'; }
+      else if (e?.par === me && e.c !== 'boomerang' && rejoue) sub = 'Maintenant, joue ta carte.';
+    }
     else if (tip) { t = 'Astuce'; sub = tip; label = pl.chosen ? (pl.chosen.kind === 'discard' ? 'Défausser' : isRescue(pl.chosen) ? 'Sortir !' : 'Jouer !') : ''; }
     else {
       const c = cardLook(myHand()[sel], view.variants);
@@ -2447,7 +2580,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
       } else if (pl.chosen?.kind === 'discard') {
         // Défausse choisie plutôt qu'un coup facultatif (refaire un tour, ressortir de sa maison), ou faute de coup.
         t = pl.ways ? 'Tu défausses' : 'Aucun coup possible';
-        sub = pl.chosen.card ? 'Défausse cette carte.' : 'Tu passes la donne.';
+        sub = pl.chosen.card ? (gene(view) ? 'Un Rebondissement te bloque : tu ne jettes que cette carte.' : 'Défausse cette carte.') : 'Tu passes la donne.';
         if (rescueOn()) {
           t = 'Sortie de secours';
           sub = `Touche une 2e carte : tu défausses les deux et tu sors une bille. Sinon, ${pl.chosen.card ? 'défausse celle-ci' : 'passe la donne'}.`;
@@ -2485,14 +2618,19 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
           sub = rankOf(myHand()[sel]) !== '7' ? 'Cette carte ne peut pas être jouée pour l’instant.'
             : view.variants.sevenAnyPawns ? 'Le 7 se joue en entier : pas assez de pas possibles ici.'
               : 'Le 7 se joue en entier, sur deux billes au plus : pas possible ici.';
+        if (!pl.moves.length && view.rebond && view.rebond.effets.length && legalMovesFor({ ...view, rebond: { ...view.rebond, effets: [] } }, me, myHand()[sel]).some((m) => m.kind !== 'discard'))
+          sub = 'Un Rebondissement en cours t’empêche de la jouer.';
         // Sortie de secours : la carte choisie peut aussi partir à la défausse avec une autre.
         if (rescueOn()) sub = `Sortie de secours : touche une 2e carte pour défausser les deux et sortir une bille.${pl.chosen ? ' Ou joue celle-ci.' : ''}`;
       }
     }
-    hintT.textContent = t;
+    hintT.replaceChildren(...(pastille ? [h('i', { style: { '--c': pastille } })] : []), t);
+    hintEl.dataset.ton = ton;
     if (lines) hintS.replaceChildren(...lines);
     else hintS.textContent = sub;
-    tipBtn.hidden = !(myTurn() && sel === null);
+    tipBtn.hidden = !(myTurn() && sel === null && !rb);
+    // Prête à jouer, la consigne partage sa ligne avec le bouton : le lien laisse la place (toucher la carte la repose).
+    voirCarte.hidden = !rb || (!!label && !fold);
     // Pliant : le tableau du 7 a pris la place des cartes ; « Changer de carte » les ramène.
     changeCard.hidden = !(fold && !svPanel.hidden);
     playBtn.hidden = !label;
@@ -2507,6 +2645,10 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     // Téléphone : la main descend juste sous le tableau du 7 (les cartes restent visibles, pour en changer).
     const low = !fold && !svPanel.hidden ? Math.max(0, actions.offsetTop + actions.offsetHeight + 12 - HAND_Y) : 0;
     hand.style.translate = low ? `0 ${low}px` : '';
+    // Elle se glisse sous la consigne quand celle-ci prend plus de lignes.
+    const bas = actions.offsetTop + actions.offsetHeight;
+    rebondBtn.style.translate = fold ? '' : `${rebondX}px ${low || Math.min(16, Math.max(0, bas + 5 - 508))}px`;
+    if (!fold && bas > 520) rebondBtn.classList.add('g-rebond--seule');
     renderJournal();
     equip();
   };
@@ -2786,7 +2928,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
   };
   /** Sortir de la réserve : la bille prend son élan dans son creux, jaillit et claque sur son trou de départ. */
   const sortir = async (s: number, i: number) => {
-    const A = posee(s, i), B = pawnXY(flat, me, s, i, 0);
+    const A = posee(s, i), B = pawnXY(flat, vu(), s, i, 0);
     if (calm()) { place(s, i, 0, 400); await sleep(420); return; }
     await anime(190, (u) => porter(s, i, A[0] + Math.sin(u * 30) * 1.3 * u, A[1], 0, { e: -0.3 * u }));
     const [ax, ay] = center2(s, i, -1);
@@ -2827,7 +2969,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
   };
   /** La bille renvoyée : projetée très haut en tournoyant, elle retombe dans sa réserve et y rebondit deux fois. */
   const knock = async (s: number, i: number) => {
-    const A = posee(s, i), B = pawnXY(flat, me, s, i, -1);
+    const A = posee(s, i), B = pawnXY(flat, vu(), s, i, -1);
     const l = Math.hypot(B[0] - A[0], B[1] - A[1]) || 1, d = [(B[0] - A[0]) / l, (B[1] - A[1]) / l];
     const poc = (x: number, y: number, t: number) => { const [px, py] = proj.at(x, y); sol.poussiere(px, py, t); };
     if (calm()) { place(s, i, -1, 500); await sleep(520); return; }
@@ -2879,7 +3021,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
       }
       return fin;
     }
-    const pts = [from, ...path].map((p) => pawnXY(flat, me, s, i, p)), nb = impact ? path.length - 1 : path.length;
+    const pts = [from, ...path].map((p) => pawnXY(flat, vu(), s, i, p)), nb = impact ? path.length - 1 : path.length;
     const r = Z.ps * pawnBoost();
     // L'élan : la bille s'écrase un instant dans son trou avant de partir.
     await anime(90, (u) => porter(s, i, ...pts[0], 0, { e: -0.24 * Math.sin((u * Math.PI) / 2) }));
@@ -3072,6 +3214,432 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     arrivee(carte);
   };
 
+  // ---------- Les cartes Rebondissement (src/engine/rebond.ts ; mises en scène : src/ui/board/rebonds.ts) ----------
+  const table: Rb.Table = { scene: () => (fold ? stageTop : stage), board, dessus: fxBoard, billes: pawnLayer, sol, eclats, fx: (it) => fx('board', it), calm,
+    cadre: () => (fold ? [BOARD_X + vis.x0, BOARD_Y + vis.y0, BOARD_X + vis.x1, BOARD_Y + vis.y1] : null) };
+  /** Les cartes jouées entre deux états. */
+  const rebondsDe = (prev: GameState, next: GameState): EvtRebond[] => {
+    const vus = prev.rebond ? dernierEvt(prev.rebond) : 0;
+    return next.rebond ? next.rebond.evts.filter((e) => e.n > vus) : [];
+  };
+  /** La grande annonce se pose sur le plateau : pas pendant qu'on écrit dans le chat, ni quand le plateau est sur la tablette. */
+  const annonceOk = () => layout !== 'manette' && !chatOccupe() && !document.hidden;
+
+  // ---- Ce qui reste sur le plateau, redessiné d'après l'état de la partie ----
+  const cleEffet = (e: Effet) => `${e.c}.${e.par}.${e.ref ? key(e.ref) : ''}.${e.sq ?? ''}`;
+  const effetsVus = new Map<string, { e: Effet; els: HTMLElement[] }>();
+  /** Un point du plan du plateau, vu à l'écran avec le regard en cours : sa place et son grossissement. */
+  const aLEcran = (p: [number, number]) => projector(leanTilt()).at(p[0], p[1]);
+  /** Une case du circuit (numéro du moteur), dans le plan du plateau. */
+  const casePlan = (sq: number) => flat.track[trackIndex(flat, vu(), vu(), progressAt(N, vu(), sq))];
+  const MAT: [number, number] = N === 4 ? [194, 127] : [188, 136];
+  /** Replace le rocher et le drapeau (le regard a bougé, la vue a changé) ; tour : pendant que le plateau tourne. */
+  const placerEffets = (tour?: (p: [number, number]) => [number, number]) => effetsVus.forEach(({ e, els }) => {
+    if (e.c === 'barrage') Rb.placerRoc(els[0], ...aLEcran((tour ?? ((p) => p))(casePlan(e.sq!))));
+    else if (e.c === 'treve') { const [x, y, k] = aLEcran(MAT); Rb.placerDrapeau(els[0], x, y, k * (N === 6 ? 0.76 : 1)); }
+  });
+  const syncEffets = () => {
+    const es = view.rebond ? view.rebond.effets : [], cles = es.map(cleEffet);
+    for (const [k, { els }] of effetsVus) if (!cles.includes(k)) { els.forEach((el) => el.remove()); effetsVus.delete(k); }
+    for (const e of es) {
+      const k = cleEffet(e);
+      if (effetsVus.has(k) || e.c === 'quart' || e.c === 'arriere') continue;
+      let els: HTMLElement[];
+      if (e.c === 'cape') {
+        const tissu = film('rebond-cape-film', 46, { ms: 620, boucle: true }), bulle = h('i', { class: 'rb-bulle' });
+        tissu.classList.add('rb-tissu');
+        pawnEls.get(key(e.ref!))!.outer.append(tissu, bulle);
+        els = [tissu, bulle];
+      } else {
+        els = [e.c === 'barrage' ? Rb.rocher() : Rb.drapeau()];
+        pawnLayer.append(els[0]);
+      }
+      effetsVus.set(k, { e, els });
+    }
+    pawnEls.forEach(({ outer }, k) => outer.classList.toggle('pawn--cape', es.some((e) => e.c === 'cape' && key(e.ref!) === k)));
+    for (const c of ['treve', 'arriere', 'quart'] as const) root.classList.toggle('game--' + c, es.some((e) => e.c === c));
+    placerEffets();
+  };
+  /** Ce que change un grand chambard pour cette place : à dire avant son tour, et quand il commence. */
+  const chambardPour = (s: number): { avant: string; maintenant: string; pastille: string } | null => {
+    if (watching || !view.rebond || !view.rebond.effets.length) return null;
+    if (quartDe(view, s)) {
+      const q = controlledSeat(N, view.pawns, (s + 1) % N), couleur = BILLES_DE[SEAT_COLORS[N][q]];
+      return { avant: `Le plateau a tourné : à ton tour, tu joues les billes ${couleur} ${deNom(nameOf(q))}.`, maintenant: `Joue les billes ${couleur} ${deNom(nameOf(q))}.`, pastille: tint(q).c };
+    }
+    if (arriereDe(view, s)) return { avant: 'Marche arrière : à ton tour, tes cartes de 2 à 10 font reculer.', maintenant: 'Tes cartes de 2 à 10 font reculer.', pastille: '' };
+    if (view.rebond.effets.some((e) => e.c === 'treve')) return { avant: 'Trêve : pendant ce tour, personne ne renvoie personne.', maintenant: 'Trêve : on ne s’arrête pas sur une bille.', pastille: '' };
+    return null;
+  };
+
+  // ---- Ta carte, et les effets en cours dans la barre du haut ----
+  /** Places dont la carte piochée est encore en l'air. */
+  const enVol = new Set<number>();
+  /** On vient de jouer un Rebondissement « en plus » : il reste à jouer sa carte. */
+  let rejoue = false;
+  /** La carte que le Sosie vient de transformer (elle luit un instant). */
+  let miroir: Card = '';
+  let rebondX = 0;
+  let effetsCle = '';
+  const renderRebond = (aRecu: boolean) => {
+    syncEffets();
+    const c = view.rebond && !watching ? view.rebond.tenus[me] : '';
+    rebondBtn.hidden = !c;
+    if (c) {
+      if (rebondBtn.dataset.c !== c) {
+        rebondBtn.dataset.c = c;
+        rebondBtn.replaceChildren(miniRebond(c), h('span', null, 'Ta carte', h('br'), 'Rebondissement'));
+        rebondBtn.setAttribute('aria-label', c === '?' ? 'Ta carte Rebondissement' : `Ta carte Rebondissement : ${NOM_REBOND[c]}`);
+        tickUnder(rebondBtn);
+      }
+      const refus = refusRebond(view, me), prete = !rb && sel === null && rbActs().length > 0;
+      rebondBtn.setAttribute('aria-pressed', String(!!rb));
+      rebondBtn.classList.toggle('g-rebond--prete', prete);
+      rebondBtn.classList.toggle('g-rebond--dort', !rb && (refus === 'equipe' || refus === 'page' || (myTurn() && !prete && refus !== 'seule' && sel === null)));
+      rebondBtn.classList.toggle('g-rebond--vide', enVol.has(me));
+      rebondBtn.classList.toggle('g-rebond--seule', aRecu || sel !== null || !svPanel.hidden);
+      // La carte de la main qui sort du rang (ou celle du partenaire, à l'échange) a besoin de la place : elle se pousse.
+      const n = myHand().length, i = sel ?? (rb?.card ? myHand().indexOf(rb.card) : -1), pas = n > 1 ? Math.min(64, (STAGE_W - 28 - CARD_W) / (n - 1)) : 0;
+      const gauche = STAGE_W / 2 - CARD_W / 2 + (i - (n - 1) / 2) * pas;
+      rebondX = aRecu ? -62 : i >= 0 && gauche + CARD_W > 312 ? Math.round(gauche - 22 - 380) : 0;
+    } else delete rebondBtn.dataset.c;
+    const es = view.rebond ? view.rebond.effets : [], cle = es.map((e) => cleEffet(e)).join();
+    if (cle !== effetsCle) {
+      effetsCle = cle;
+      effetsEl.classList.toggle('g-effets--serre', es.length > 2);
+      effetsEl.replaceChildren(...es.slice(0, N === 6 ? 2 : 3).map((e) => h('button', { type: 'button', 'aria-label': `En cours : ${NOM_REBOND[e.c]}, joué par ${nameOf(e.par)}`, style: { '--c': tint(e.par).c, '--f': familleDe(e.c).fond }, onclick: () => montrerEffet(e) }, miniRebond(e.c), h('i'))));
+    }
+  };
+  /** Sa carte en grand, et ce qu'on peut en faire maintenant. */
+  const montrerCarte = () => {
+    const c = view.rebond ? view.rebond.tenus[me] : '';
+    if (!c || c === '?') return;
+    const jouable = rbActs().length > 0, refus = refusRebond(view, me);
+    const mot = jouable ? '' : raison(refus || 'cible', c) || (refus === 'tour' ? '' : 'Personne à qui la jouer pour l’instant.');
+    openSheet(carteRebond(c, 236), mot ? h('span', { class: 'sheet__text', style: { textAlign: 'center' } }, mot) : h('span'),
+      jouable ? button('La jouer', 'primary', () => { closeSheet(); if (!rb) { clearSel(); rb = {}; } render(); }, { size: 'md', block: true }) : h('span'),
+      button(jouable ? 'La garder' : 'Compris', jouable ? 'white' : 'primary', () => { closeSheet(); if (jouable && rb) { clearSel(); render(); } }, { size: 'md', block: true }));
+  };
+  const montrerEffet = (e: Effet) => {
+    tap('touche');
+    const reste = e.reste.filter((s) => s !== e.par).map((s) => (isMe(s) ? 'toi' : nameOf(s)));
+    openSheet(carteRebond(e.c, 236), h('span', { class: 'sheet__text', style: { textAlign: 'center' } }, `${isMe(e.par) ? 'Tu l’as jouée' : `Jouée par ${nameOf(e.par)}`}.${reste.length ? ` Encore en place pour ${reste.join(', ')}.` : ''}`), button('Fermer', 'primary', closeSheet, { size: 'md', block: true }));
+  };
+  /** Ce qu'il reste à faire pour jouer la carte choisie. */
+  const consigneRebond = (p: NonNullable<ReturnType<typeof rbPlan>>): string => {
+    const lui = rb?.a === undefined ? '' : nameOf(rb.a), carte = rb?.card ? cardName(rb.card) : '', milieu = view.lastCard ? cardName(view.lastCard).replace(/^ton /, 'un ').replace(/^ta /, 'une ') : '';
+    switch (p.c) {
+      case 'cape': return rb?.ref ? 'Ni BOUM ni Valet sur cette bille, jusqu’à ton prochain tour.' : 'Touche la bille à protéger.';
+      case 'barrage': return rb?.ref ? 'Le rocher tombe juste derrière elle : aucun adversaire ne passe.' : 'Touche une bille : le rocher se pose juste derrière elle.';
+      case 'double': return 'Tu vas jouer deux cartes d’affilée.';
+      case 'treve': return 'Pendant un tour de table, personne ne renvoie personne. Puis tu joues ta carte.';
+      case 'mains': return lui ? `Tu prends toute la main ${deNom(lui)}, qui prend la tienne.` : 'Avec qui échanges-tu toute ta main ?';
+      case 'pickpocket': return !lui ? 'Choisis qui tu vas voler.' : carte ? `Une carte ${deNom(lui)} au hasard, contre ${carte}.` : `Touche la carte que tu laisses à ${lui}.`;
+      case 'sosie': return carte ? `${carte[0].toUpperCase()}${carte.slice(1)} devient ${milieu}.` : `Touche la carte qui devient ${milieu}.`;
+      case 'evasion': return carte ? `Tu défausses ${carte}, et une bille sort de ta réserve.` : 'Touche la carte à défausser : une bille s’évade.';
+      case 'quart': return carte ? `Tu défausses ${carte}, et le plateau tourne.` : 'Touche la carte à défausser : le plateau tourne.';
+      case 'arriere': return carte ? `Tu défausses ${carte}, et tes adversaires reculent.` : 'Touche la carte à défausser : tes adversaires reculeront.';
+      default: return '';
+    }
+  };
+  /** Le bouclier ou le rocher qu'on s'apprête à poser, en transparence. */
+  const previewRebond = () => {
+    const p = rbPlan();
+    if (!p || !rb?.ref || (p.c !== 'cape' && p.c !== 'barrage')) return false;
+    const { s, i } = rb.ref, pr = view.pawns[s][i].p;
+    if (p.c === 'cape') {
+      const [x, y] = xy(s, i, pr);
+      ghostLayer.append(h('i', { class: 'rb-bulle rb-fantome', style: { left: r1(x), top: r1(y), zIndex: 400 } }));
+    } else {
+      const el = Rb.rocher(), [fx0, fy0] = pawnXY(flat, vu(), s, i, (pr - 1 + L) % L);
+      el.classList.add('rb-fantome');
+      ghostLayer.append(el);
+      Rb.placerRoc(el, ...proj.at(fx0, fy0));
+    }
+    return false;
+  };
+
+  // ---- Le plateau qui tourne ----
+  const appliquerPivot = (v: 0 | 1) => {
+    pivot = v;
+    if (pg) {
+      const q = paintedGeom(SEAT_COLORS[4][vu()]);
+      flat = q.g;
+      photo!.style.transform = `rotate(${q.turn}deg)`;
+    }
+    colorer();
+    socle.style.transform = '';
+    cam.style.removeProperty('--tour');
+    g = seen();
+  };
+  const pivotDe = (st: GameState): 0 | 1 => (st.rebond && st.rebond.effets.some((e) => e.c === 'quart') ? 1 : 0);
+  /** Cale le plateau sur l'état, sans animation. */
+  const poserPivot = (st: GameState) => { if (pivotDe(st) !== pivot) appliquerPivot(pivotDe(st)); };
+  /** Le plateau tourne pour de vrai, avec ses billes : celles du voisin de gauche arrivent devant toi (ou repartent chez lui). */
+  const pivoter = async (v: 0 | 1) => {
+    if (pivot === v) return;
+    if (calm() || document.hidden) { appliquerPivot(v); syncPawns(view); placerEffets(); return; }
+    sfx('tournis');
+    tap('choc');
+    const sens = v ? -1 : 1, doux = (x: number) => { const q = Math.min(1, Math.max(0, x)); return q * q * (3 - 2 * q); };
+    const tourne = ([x, y]: [number, number], a: number): [number, number] => { const q = (a * Math.PI) / 180, c = Math.cos(q), d = Math.sin(q); return [180 + (x - 180) * c - (y - 180) * d, 180 + (x - 180) * d + (y - 180) * c]; };
+    const billes = [...pawnEls.keys()].map((k) => { const [s, i] = k.split('.').map(Number); return { s, i, p: posee(s, i) }; });
+    const rocs = [...effetsVus.values()].filter(({ e }) => e.c === 'barrage').map(({ e, els }) => ({ el: els[0], p: casePlan(e.sq!) }));
+    // Le bois est carré : à 4, un vrai quart de tour. À 6, il fait un tour complet et les couleurs glissent d'une place au plus vite.
+    const ou = new Map<string, [number, number, number]>();
+    let encore = true, basculee = false;
+    for (const b of billes.filter((q) => view.pawns[q.s][q.i].p >= 0).slice(0, 10)) sol.trainee(tint(b.s).c, () => (encore ? ou.get(`${b.s}.${b.i}`) ?? null : null));
+    board.classList.add('board--live');
+    for (let k = 0; k < 3; k++) setTimeout(() => { if (!disposed) eclats.traits(180, 180, 12, 90, 190, '#fff', 420); }, 160 + k * 230);
+    await anime(1300, (u) => {
+      const e = u < 0.5 ? 4 * u ** 3 : 1 - (2 - 2 * u) ** 3 / 2;
+      const bois = sens * (N === 4 ? 90 : 360) * e, angle = N === 4 ? bois : bois + sens * 60 * doux((u - 0.32) / 0.36);
+      if (N === 6 && !basculee && u > 0.5) { basculee = true; pivot = v; colorer(); }
+      socle.style.transform = `rotate(${bois.toFixed(2)}deg)`;
+      cam.style.setProperty('--tour', `${bois.toFixed(2)}deg`);
+      for (const b of billes) { const [x, y] = tourne(b.p, angle); ou.set(`${b.s}.${b.i}`, porter(b.s, b.i, x, y, 9 * Math.sin(Math.PI * u))); }
+      for (const q of rocs) Rb.placerRoc(q.el, ...aLEcran(tourne(q.p, angle)));
+    });
+    encore = false;
+    if (disposed) return;
+    // (Sans transition : le bois est carré, le passage de 90° à 0 ne se voit pas.)
+    // Il se cale dans sa nouvelle place : le choc couvre le passage de relais entre l'image qui tourne et le plateau recoloré.
+    appliquerPivot(v);
+    void board.offsetWidth;
+    syncPawns(view);
+    applyLean(lean[0], lean[1]);
+    sfx('clonc');
+    Rb.secousse(table);
+    for (const [x, y] of [[40, 40], [320, 40], [320, 320], [40, 320]] as const) { const [px, py] = proj.at(x, y); sol.poussiere(px, py, 78, 520); }
+    pawnEls.forEach((_, k) => { const [s, i] = k.split('.').map(Number); ecraser(s, i); });
+    await sleep(320);
+  };
+
+  // ---- Les cartes jouées ----
+  type Pt = [number, number];
+  /** Un joueur, dans le repère du plateau (toi : en bas, devant ta main). */
+  const auPerso = (s: number): Pt => (isMe(s) ? [180, 372] : g.avs[armOf(N, me, s)]);
+  /** Un point du plateau dans la scène. */
+  const enScene = ([x, y]: Pt): Pt => [BOARD_X + x, BOARD_Y + y];
+  /** D'où part la carte d'un joueur : de sa place près de ta main, ou de son perso. */
+  const deChez = (s: number): Pt => {
+    const b = isMe(s) ? rebondBtn.getBoundingClientRect() : null;
+    return b?.width ? toStage(b.left + b.width / 2, b.top + b.height / 2) : enScene(auPerso(s));
+  };
+  /** Le petit paquet, entre la pioche et la défausse. */
+  const auPaquet = (): Pt => { const k = N === 4 ? (pg ? 1 : 0.88) : 0.72, [x, y] = proj.at(180, 180 + 55 * k); return enScene([x, y]); };
+  /** Le temps de lire une carte ; la première fois qu'on la voit sur ce téléphone, on en laisse davantage (un toucher la passe). */
+  const lecture = (c: CarteRebond, ms: number) => {
+    let vues: string[] = [];
+    try { vues = (localStorage.getItem('toc.rebonds') ?? '').split(','); } catch { /* sans stockage : chaque fois est la première */ }
+    if (vues.includes(c)) return ms;
+    try { localStorage.setItem('toc.rebonds', [...vues.filter(Boolean), c].join()); } catch { /* idem */ }
+    return ms + 1400;
+  };
+  /** D'autres coups attendent déjà : on lit plus vite, pour ne pas prendre de retard sur la table. */
+  const sansTraine = (ms: number) => (queue.length ? Math.min(ms, 900) : ms);
+  const joueMot = (s: number) => (isMe(s) ? 'Tu joues' : `${nameOf(s)} joue`);
+  /** L'annonce de la carte, en grand ; si le chat a pris la place, un mot suffit. */
+  const annoncer = async (e: EvtRebond, vers?: Pt, de?: Pt) => {
+    if (!annonceOk()) return toast(`${joueMot(e.par)} ${NOM_REBOND[e.c]} !`, 2600);
+    tap('jouer');
+    await Rb.annoncer(table, { c: e.c, mot: joueMot(e.par), qui: avatar(avEls[e.par].char, avEls[e.par].color, 62, 'malin'), de: de ?? deChez(e.par), vers: enScene(vers ?? [180, 180]), lire: sansTraine((isMe(e.par) ? 620 : lecture(e.c, 1500)) + (familleDe(e.c).fond === '#3b5bff' ? 450 : 0)) });
+  };
+  /** Les cartes passent d'une main à l'autre, de dos (pour ceux qui regardent). */
+  const passerCartes = (de: number, vers: number, n: number) => {
+    if (volOk()) for (let k = 0; k < n; k++) void vol3d.voler({ geste: 'distribuer', ms: 640, delai: k * 70, de: poseChez(de), a: poseChez(vers), fondu: 120 });
+  };
+  /** La carte dont on joue la scène : la consigne la nomme. */
+  let sceneDe: EvtRebond | null = null;
+  const sceneRebond = async (e: EvtRebond, prev: GameState, next: GameState) => {
+    sceneDe = e;
+    try { await scenes(e, prev, next); } finally { sceneDe = null; }
+  };
+  const scenes = async (e: EvtRebond, prev: GameState, next: GameState) => {
+    const concerne = !watching && (e.par === me || e.a === me);
+    rejoue = isMe(e.par);
+    clearSel();
+    render();
+    const reserve = (): Pt => { const r = g.res[armOf(N, vu(), e.ref!.s)]; return [r.reduce((a, p) => a + p[0], 0) / 4, r.reduce((a, p) => a + p[1], 0) / 4]; };
+    const maBille = (): Pt => xy(e.ref!.s, e.ref!.i, prev.pawns[e.ref!.s][e.ref!.i].p);
+    const roc = () => aLEcran(casePlan(e.sq!));
+    const vers: Pt | undefined = e.c === 'cape' ? maBille() : e.c === 'barrage' ? [roc()[0], roc()[1]] : e.c === 'evasion' ? reserve() : e.a !== undefined ? auPerso(e.a) : undefined;
+    // Sa carte quitte sa place dès qu'elle est annoncée.
+    const tenue = { ...prev, rebond: prev.rebond && { ...prev.rebond, tenus: prev.rebond.tenus.map((c, s) => (s === e.par ? '' : c)) as typeof prev.rebond.tenus } };
+    const depart = deChez(e.par);
+    view = tenue;
+    render();
+    await annoncer(e, vers, depart);
+    if (disposed) return;
+    setFlash(e.par, 'malin', 2600);
+    /** L'état suivant s'affiche : ce que la carte laisse sur la table est dessiné d'après lui. */
+    const voir = () => { view = next; render(); };
+    switch (e.c) {
+      case 'cape': await Rb.capeTombe(table, ...maBille()); voir(); await sleep(420); break;
+      case 'barrage': tap('choc'); await Rb.rocTombe(table, ...roc()); voir(); await sleep(380); break;
+      case 'treve': {
+        voir();
+        const el = [...effetsVus.values()].find((q) => q.e.c === 'treve')?.els[0];
+        for (let s = 0; s < N; s++) setFlash(s, 'joie', 2200);
+        if (el) await Rb.drapeauPlante(table, el, ...(aLEcran(MAT).slice(0, 2) as Pt));
+        await sleep(520);
+        break;
+      }
+      case 'double': await Rb.doublePage(table, 180, 176); break;
+      case 'mains':
+        if (e.a !== undefined) setFlash(e.a, 'panique', 2400);
+        if (!concerne) { passerCartes(e.par, e.a!, prev.hands[e.par].length); passerCartes(e.a!, e.par, prev.hands[e.a!].length); }
+        await Rb.fleches(table, ...([e.par, e.a!].map((q): Pt => (isMe(q) ? [180, 338] : auPerso(q))) as [Pt, Pt]));
+        break;
+      case 'pickpocket': {
+        const masque = ecrire({ ...lire(avEls[e.par].char), lunettes: choix('lunettes', 'masque'), tLunettes: choix('tLunettes', 'noir') });
+        setFlash(e.a!, 'panique', 2600);
+        if (!annonceOk()) { if (!concerne) { passerCartes(e.a!, e.par, 1); passerCartes(e.par, e.a!, 1); } break; }
+        const rallumer = Rb.nuit(table, auPerso(e.a!), avatar(masque, avEls[e.par].color, 78, 'malin'));
+        await sleep(640);
+        if (!concerne) { passerCartes(e.a!, e.par, 1); passerCartes(e.par, e.a!, 1); }
+        await sleep(620);
+        await rallumer();
+        break;
+      }
+      case 'sosie': {
+        const pile = proj.at(180 + 34 * (N === 4 ? (pg ? 1 : 0.88) : 0.72), 180), avant = prev.hands[me]?.find((c) => !next.hands[me].includes(c)) ?? '';
+        const el = isMe(e.par) ? hand.querySelector<HTMLElement>(`[data-carte="${avant}"]`) : null, b = el?.getBoundingClientRect();
+        const ici = b?.width ? toStage(b.left + b.width / 2, b.top + b.height / 2) : enScene(auPerso(e.par));
+        await Rb.reflet(table, playingCard(prev.lastCard), enScene([pile[0], pile[1]]), ici);
+        if (el) {
+          // Ta carte se retourne : de l'autre côté, elle a pris la valeur du milieu.
+          if (!calm()) await Rb.jouer(el, [{ transform: el.style.transform }, { transform: `${el.style.transform} scaleX(0)` }], { duration: 150, easing: 'ease-in' });
+          miroir = e.card ?? '';
+          voir();
+          const neuve = hand.querySelector<HTMLElement>(`[data-carte="${miroir}"]`);
+          if (!calm()) neuve?.animate([{ transform: `${neuve.style.transform} scaleX(0)` }, { transform: `${neuve.style.transform} scale(1.08)`, offset: 0.6 }, { transform: neuve.style.transform }], { duration: 300, easing: 'ease-out' });
+          tap('carte');
+          await sleep(460);
+          miroir = '';
+        } else {
+          const [x, y] = auPerso(e.par);
+          eclats.etoiles(x, y, 7, { force: 120, ms: 700 });
+          fx('board', { kind: 'sticker', x: Math.min(300, Math.max(60, x)), y: Math.max(36, y), t: '=', ms: 900 });
+          await sleep(560);
+        }
+        break;
+      }
+      case 'evasion': await Rb.reserveCraque(table, ...reserve()); break;
+      case 'quart':
+        flyCard(e.par, e.card!, prev, true);
+        await sleep(480);
+        voir();
+        syncPawns(next);
+        for (let s = 0; s < N; s++) if (s !== e.par) setFlash(s, 'panique', 2400);
+        await pivoter(1);
+        break;
+      case 'arriere':
+        flyCard(e.par, e.card!, prev, true);
+        await sleep(480);
+        for (let s = 0; s < N; s++) if (teamOf(N, s) !== teamOf(N, e.par)) setFlash(s, 'panique', 2600);
+        await Rb.rembobiner(table, g.track, Z.hs * 1.05);
+        voir();
+        break;
+      default:
+    }
+  };
+  /** Mains croisées, Pickpocket : tes cartes partent chez l'autre, les siennes se découvrent en arrivant dans ta main. */
+  const croiserMains = async (prev: GameState, next: GameState) => {
+    const e = next.rebond ? next.rebond.evts[next.rebond.evts.length - 1] : undefined;
+    if (watching || !e || (e.c !== 'mains' && e.c !== 'pickpocket') || (e.par !== me && e.a !== me)) return;
+    const avant = prev.hands[me] ?? [], apres = next.hands[me] ?? [], partent = avant.filter((c) => !apres.includes(c)), arrivent = apres.filter((c) => !avant.includes(c) && c !== '?');
+    if (!partent.length && !arrivent.length) return;
+    sceneDe = e;
+    const autre = e.par === me ? e.a! : e.par;
+    if (!volOk()) { view = next; render(); await sleep(300); return; }
+    arrivent.forEach((c) => enRoute.add(c));
+    sfx('donne');
+    const vols = partent.map((c, k) => vol3d.voler({ geste: 'donner', carte: c, main: true, delai: k * 70, de: poseMain(avant.indexOf(c), avant.length), a: poseChez(autre), fondu: 140 }));
+    view = next;
+    render();
+    await Promise.all([...vols, ...arrivent.map((c, k) => vol3d.voler({ geste: 'recevoir', carte: c, main: true, delai: 240 + k * 90, de: poseChez(autre), a: poseMain(apres.indexOf(c), apres.length) }).then(() => { arrivee(c); tap('carte'); }))]);
+  };
+  /** Boomerang : il part de la victime, cogne la bille qui l'a touchée, et revient. */
+  const sceneBoomerang = async (e: EvtRebond) => {
+    const r = e.ref!, [x, y] = proj.at(...posee(r.s, r.i));
+    await annoncer(e, auPerso(e.par));
+    if (disposed) return;
+    setFlash(e.par, 'malin', 3200);
+    setFlash(r.s, 'panique', 900);
+    let chute: Promise<void> = Promise.resolve();
+    await Rb.boomerangVole(table, auPerso(e.par), [x, y], () => {
+      sfx('boum');
+      tap(r.s === me ? 'aie' : 'choc');
+      Rb.secousse(table);
+      sol.onde(x, y, '#ffcf1f', 92, 620);
+      eclats.explosion(x, y - 6, 170);
+      eclats.traits(x, y, 13, 34, 104, '#fff', 360);
+      setFlash(r.s, 'ko', 2600);
+      fx('board', { kind: 'sticker', x: Math.min(250, Math.max(110, x)), y: Math.max(50, y - 34), t: 'À L’ENVOYEUR !', ms: 1400 });
+      chute = knock(r.s, r.i);
+    });
+    await chute;
+    await sleep(350);
+  };
+  /** Un effet s'éteint : la cape s'envole, le rocher s'éboule, le drapeau s'en va, le plateau revient. */
+  const finEffets = async (prev: GameState, next: GameState) => {
+    const restent = next.rebond ? next.rebond.effets.map(cleEffet) : [], fins: Promise<unknown>[] = [];
+    for (const [k, { e, els }] of [...effetsVus]) {
+      if (restent.includes(k)) continue;
+      effetsVus.delete(k);
+      if (e.c === 'cape') {
+        const { s, i } = e.ref!, [x, y] = xy(s, i, next.pawns[s][i].p);
+        els.forEach((el) => el.remove());
+        fins.push(Rb.capePart(table, x, y));
+      } else if (e.c === 'barrage') {
+        els[0].remove();
+        fins.push(Rb.rocCede(table, ...aLEcran(casePlan(e.sq!))));
+      } else if (e.c === 'treve') fins.push(Rb.drapeauPart(els[0]).then(() => els[0].remove()));
+    }
+    // On n'attend pas la fin de l'envol : la partie continue.
+    if (fins.length) await Promise.race([Promise.all(fins), sleep(380)]);
+    if (pivotDe(prev) && !pivotDe(next)) {
+      root.classList.remove('game--quart');
+      toast('Le plateau revient : chacun retrouve ses billes.', 2000);
+      await pivoter(0);
+    }
+  };
+  /** Qui vient de piocher un Rebondissement : le tien se découvre en grand, ceux des autres filent vers eux, de dos. */
+  const piocherRebonds = async (prev: GameState, next: GameState) => {
+    const r = next.rebond;
+    if (!r) return;
+    const joues = rebondsDe(prev, next), qui = r.tenus.flatMap((c, s) => (c && (!prev.rebond || !prev.rebond.tenus[s] || joues.some((e) => e.par === s)) ? [s] : []));
+    if (!qui.length) return;
+    qui.forEach((s) => enVol.add(s));
+    render();
+    for (const s of qui) {
+      if (isMe(s)) {
+        // En ligne, la carte peut arriver juste après l'annonce de la pioche.
+        const tenue = () => (src.state.rebond ? src.state.rebond.tenus[me] : '');
+        for (let k = 0; k < 25 && tenue() === '?'; k++) await sleep(80);
+        const c = tenue() || r.tenus[s];
+        if (view.rebond && c) view = { ...view, rebond: { ...view.rebond, tenus: view.rebond.tenus.map((q, k) => (k === me ? c : q)) } };
+        render();
+        tap('donne');
+        if (c && c !== '?' && annonceOk()) await Rb.annoncer(table, { c, mot: 'Rebondissement !', de: auPaquet(), vers: deChez(me), lire: sansTraine(lecture(c, 1900)), range: true });
+        else toast('Tu pioches un Rebondissement !', 2200);
+      } else {
+        toast(`${nameOf(s)} pioche un Rebondissement`, 1900);
+        if (!calm() && layout !== 'manette') {
+          const el = dosRebond(30), [x0, y0] = auPaquet(), [x1, y1] = deChez(s);
+          el.style.cssText += `;position:absolute;left:${x0 - 15}px;top:${y0 - 21}px;z-index:5`;
+          fxScreen.append(el);
+          sfx('carte');
+          await Rb.jouer(el, [{ transform: 'none' }, { transform: `translate(${(x1 - x0) / 2}px,${(y1 - y0) / 2 - 40}px) rotate(200deg) scale(1.5)`, offset: 0.5 }, { transform: `translate(${x1 - x0}px,${y1 - y0}px) rotate(350deg) scale(.7)` }], { duration: 520, easing: 'cubic-bezier(.4,0,.3,1)' });
+          el.remove();
+        }
+      }
+      enVol.delete(s);
+      render();
+    }
+  };
+
   /** replay : le coup est rejoué à la fin de la partie, avec le moment annoncé la première fois ('' : aucun). */
   const animateMove = async (prev: GameState, next: GameState, replay?: string) => {
     if (!next.lastMove) return;
@@ -3080,7 +3648,9 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     felt = { on: !watching && replay === undefined, mine };
     const sp = mine ? 150 : 110;
     // La main et les compteurs passent tout de suite à l'état suivant ; les billes partent de l'état précédent.
-    view = { ...prev, hands: next.hands, turn: next.turn, phase: prev.phase };
+    // (Une carte Rebondissement jouée est déjà partie ; ceux qui viennent d'en piocher une ne la montrent pas encore.)
+    const rebond = prev.rebond && { ...prev.rebond, tenus: prev.rebond.tenus.map((c, s) => (next.rebond && next.rebond.tenus[s] ? c : '')) };
+    view = { ...prev, hands: next.hands, turn: next.turn, phase: prev.phase, rebond };
     clearSel();
     render();
     if (move.kind === 'discard') {
@@ -3220,6 +3790,8 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
       if (victims.length && boumPageOn() && !chatOccupe()) await boumPage(seat, victims, move.card, tag, replay !== undefined, next);
       else if (tag) await moment(tag, seat, victims, momentText(tag, seat, hitSeats));
     }
+    // Boomerang : la bille qui a frappé repart aussi dans sa réserve.
+    for (const e of rebondsDe(prev, next)) if (e.c === 'boomerang') await sceneBoomerang(e);
     // Maison : la bille qui file droit au fond, ou un joueur qui vient de rentrer sa dernière bille.
     let home = '';
     if (next.phase !== 'over') {
@@ -3253,6 +3825,8 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
       view = next;
       shown = next.lastCard;
       clearSel();
+      enVol.clear();
+      poserPivot(next);
       syncPawns(next);
       staged = false;
       syncTension(next);
@@ -3261,7 +3835,12 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
       return;
     }
     const moved = !!next.lastMove && JSON.stringify(next.lastMove) !== JSON.stringify(prev.lastMove);
-    if (moved) await animateMove(prev, next);
+    // Une carte Rebondissement vient d'être jouée : sa mise en scène d'abord (le Boomerang, lui, répond au coup : voir animateMove).
+    const cartes = rebondsDe(prev, next).filter((e) => e.c !== 'boomerang');
+    for (const e of cartes) await sceneRebond(e, prev, next);
+    if (moved && !cartes.some((e) => e.c === 'quart' || e.c === 'arriere')) await animateMove(prev, next);
+    if (!moved && prev.phase === 'play' && next.phase === 'play') await croiserMains(prev, next);
+    sceneDe = null;
     const wasMyTurn = !watching && prev.phase === 'play' && prev.turn === me;
     let opened = false;
     // Le coup d'un autre (ex. un robot qui échange sa carte) ne doit pas effacer la sélection en cours.
@@ -3274,6 +3853,8 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     view = next;
     syncPawns(next);
     syncTension(next);
+    await finEffets(prev, next);
+    await piocherRebonds(prev, next);
     if (prev.phase === 'deal' && next.phase === 'exchange') {
       if (drawerOpen && document.activeElement !== chatInput) setDrawer(false);
       shown = '';
@@ -3311,7 +3892,8 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     }
     if (!watching && next.phase === 'play' && next.turn === me && (!wasMyTurn || moved)) {
       if (drawerOpen && document.activeElement !== chatInput) setDrawer(false);
-      if (!opened) fx('screen', { kind: 'banner', y: bannerY(), t: 'À TOI DE JOUER !', ms: 1500 });
+      const encore = wasMyTurn && moved && !!next.rebond && next.rebond.evts.some((e) => e.c === 'double' && e.par === me);
+      if (!opened) fx('screen', { kind: 'banner', y: bannerY(), t: encore ? 'DEUXIÈME CARTE !' : enQuart(next) ? `BILLES ${BILLES_DE[SEAT_COLORS[N][controlledSeat(N, next.pawns, (me + 1) % N)]].toUpperCase()} !` : 'À TOI DE JOUER !', ms: 1500 });
       sfx('tour');
       tap('tour');
     }
@@ -3438,7 +4020,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     let skip = false;
     const skipBtn = h('button', { class: 'g-skip', type: 'button', onclick: () => { skip = true; skipBtn.disabled = true; } }, 'Passer');
     (fold ? stageTop : stage).append(skipBtn);
-    const show = (x: GameState) => { view = x; syncPawns(x); shown = x.lastCard; clearSel(); renderDiscard(); render(); };
+    const show = (x: GameState) => { view = x; poserPivot(x); syncPawns(x); shown = x.lastCard; clearSel(); renderDiscard(); render(); };
     for (let k = 0; k < best.length && !skip && !disposed; k++) {
       show(best[k].prev);
       fx('screen', { kind: 'banner', y: bannerY(), t: best.length > 1 ? `MOMENT FORT ${k + 1}/${best.length}` : 'LE MOMENT FORT', ms: 1200 });
@@ -3631,7 +4213,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
   };
 
   // Accès de test automatisé (?debug) : réafficher la partie après avoir modifié son état à la main.
-  if (new URLSearchParams(location.search).has('debug')) Object.assign(window, { __tocSync: () => { view = src.state; syncPawns(view); syncTension(view); render(); } });
+  if (new URLSearchParams(location.search).has('debug')) Object.assign(window, { __tocSync: () => { view = src.state; poserPivot(view); syncPawns(view); syncTension(view); render(); } });
 
   // ---------- Démarrage ----------
   void chargerMot('boum');
@@ -3643,6 +4225,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     stage.append(tip);
     setTimeout(() => tip.remove(), 7000);
   }
+  poserPivot(view);
   syncPawns(view);
   syncTension(view);
   music(true);

@@ -309,3 +309,59 @@ test('le fond de la page et la barre d’état prennent la couleur de chaque éc
   }
   expect(vus.size).toBeGreaterThan(3);
 });
+
+test('Rebondissements : la variante se choisit, et la carte est à portée de pouce sans rien couvrir', async ({ page, context }) => {
+  const errors = watchErrors(page);
+  await page.addInitScript((p) => localStorage.setItem('toc.profile', JSON.stringify(p)), PROFILE);
+  await page.goto('./?debug#/accueil');
+  await couperReseau(page, context);
+  await page.getByRole('button', { name: /Nouvelle partie/ }).click();
+  await page.getByRole('button', { name: 'Créer une salle · 4 joueurs' }).click();
+  // La variante, en tête des règles de la salle, et ses 11 cartes à faire défiler.
+  await page.locator('.aff-link').click();
+  await page.getByRole('button', { name: 'Voir les 11 cartes' }).click();
+  await expect(page.locator('.rb-defile .rb-carte')).toHaveCount(11);
+  await expectNoSideScroll(page);
+  await page.locator('.sheet--rebonds').getByRole('button', { name: 'Fermer' }).click();
+  await page.getByRole('switch', { name: /Rebondissements/ }).click();
+  await page.getByRole('button', { name: 'Valider' }).click();
+  await expect(page.locator('.aff-link')).toContainText('Rebondissements');
+  await page.getByRole('button', { name: 'Compléter avec des robots' }).click();
+  await page.getByRole('button', { name: 'Lancer la partie' }).click();
+  const hint = page.locator('.g-hint b');
+  await expect(hint).toHaveText('Échange', { timeout: 20_000 });
+  await page.locator('.hand .pcard').first().click({ force: true });
+  await page.getByRole('button', { name: 'Donner' }).click();
+  await expect(hint).toHaveText('À toi, Frédo !', { timeout: 20_000 });
+  await pose(page, ['7S0', '4H0', '9H0', 'QH0', '3D0'], { '0.0': 27, '0.1': 5, '1.0': 8, '2.0': 18 });
+  await page.evaluate(() => (window as unknown as { __toc: { game(): { pose(f: (st: { rebond: { tenus: string[] } }) => void): void } } }).__toc.game().pose((st) => { st.rebond.tenus = ['cape', '', '', '']; }));
+  const carte = page.locator('.g-rebond');
+  await expect(carte).toBeVisible();
+  /** Deux éléments se touchent-ils ? (en pixels de recouvrement) */
+  const couvre = (a: string, b: string) => page.evaluate(([x, y]) => {
+    const [p, q] = [x, y].map((s) => document.querySelector(s)!.getBoundingClientRect());
+    return Math.max(0, Math.min(p.right, q.right) - Math.max(p.left, q.left)) * Math.max(0, Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top));
+  }, [a, b]);
+  expect(await couvre('.g-rebond', '.board__slab')).toBe(0);
+  // Les cartes extrêmes de la main restent choisissables : la carte Rebondissement se pousse.
+  await page.locator('.hand .pcard').last().click({ force: true });
+  await page.waitForTimeout(400);
+  expect(await couvre('.g-rebond', '.hand .pcard[aria-pressed=\'true\']')).toBe(0);
+  await page.locator('.hand .pcard').last().click({ force: true });
+  // Elle se choisit, vise une bille, et « Jouer ! » reste sous le pouce.
+  await carte.click();
+  await expect(hint).toHaveText('Cape de héros');
+  await page.locator('.pawn--pick').first().click({ force: true });
+  await page.waitForTimeout(400);
+  await page.locator('.g-play:not([hidden])').click({ timeout: 5000 });
+  await expect(page.locator('.rb-annonce')).toBeVisible();
+  await expect(page.locator('.pawn--cape')).toHaveCount(1, { timeout: 10_000 });
+  // La partie continue : c'est toujours à lui, la carte a quitté sa place, et l'effet en cours se lit en grand.
+  await expect(hint).toHaveText('À toi, Frédo !', { timeout: 10_000 });
+  await expect(carte).toBeHidden();
+  await page.locator('.g-effets > button').click();
+  await expect(page.locator('.sheet .rb-carte')).toBeVisible();
+  await page.getByRole('button', { name: 'Fermer' }).click();
+  await expectNoSideScroll(page);
+  expect(errors).toEqual([]);
+});

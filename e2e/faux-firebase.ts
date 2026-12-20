@@ -73,6 +73,18 @@ export class FauxFirebase {
     return true;
   }
 
+  /** Les règles de lecture qui comptent ici (database.rules.json) : une main ne se lit que par son joueur, ou pour un robot ou un absent. */
+  private lisible(poste: Poste, p: string): boolean {
+    const [v, quoi, code, place] = morceaux(p);
+    if (v !== 'v2' || (quoi !== 'hands' && quoi !== 'decks')) return true;
+    const salle = `v2/rooms/${code}`, joueur = this.lire(`${salle}/players/${poste.uid}`) !== null;
+    if (quoi === 'decks') return joueur;
+    const u = place === undefined ? null : this.lire(`${salle}/seats/${place}`);
+    return u === poste.uid || (joueur && u !== null && (u === 'bot' || (this.lire(`${salle}/presence/${String(u)}`) !== true && this.lire(`${salle}/meta/slow`) !== true)));
+  }
+  /** Lectures refusées, pour les contrôles. */
+  lecturesRefusees: string[] = [];
+
   private dire(poste: Poste, m: Json) {
     setTimeout(() => { if (!poste.morte) { try { poste.ws.send(JSON.stringify(m)); } catch { /* page fermée */ } } }, this.lent.get(poste.ctx) ?? this.delai);
   }
@@ -95,9 +107,9 @@ export class FauxFirebase {
     const ok = (d: Json = {}) => this.dire(poste, { t: 'd', d: { r: r!, b: { s: 'ok', d } } });
     const non = () => this.dire(poste, { t: 'd', d: { r: r!, b: { s: 'permission_denied', d: 'Permission denied' } } });
     switch (a) {
-      case 'q': { const e: Ecoute = { p, tag: b.t as number | undefined, vide: !!b.q }; poste.ecoutes.push(e); this.envoyer(poste, e); ok(); break; }
+      case 'q': if (!this.lisible(poste, p)) { this.lecturesRefusees.push(`${poste.uid} ${morceaux(p).join('/')}`); non(); break; } else { const e: Ecoute = { p, tag: b.t as number | undefined, vide: !!b.q }; poste.ecoutes.push(e); this.envoyer(poste, e); ok(); break; }
       case 'n': poste.ecoutes = poste.ecoutes.filter((e) => !(e.p === p && e.tag === b.t)); ok(); break;
-      case 'g': ok(b.q && Object.keys(b.q as Objet).length ? null : copie(this.lire(p))); break;
+      case 'g': if (!this.lisible(poste, p)) { this.lecturesRefusees.push(`${poste.uid} ${morceaux(p).join('/')}`); non(); break; } ok(b.q && Object.keys(b.q as Objet).length ? null : copie(this.lire(p))); break;
       case 'p': if (this.ecrire([[p, b.d]])) ok(); else non(); break;
       case 'm': if (this.ecrire(Object.entries(b.d as Objet).map(([k, v]) => [p + '/' + k, v]))) ok(); else non(); break;
       case 'o': poste.adieu.set(p, b.d); ok(); break;

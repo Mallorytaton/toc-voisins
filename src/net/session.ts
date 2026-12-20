@@ -4,7 +4,7 @@
 //   rooms/<code>   meta, players/<uid>, seats/<place> (= uid ou "bot"), presence/<uid>, state (public), turnAt, emotes/<place>
 //   hands/<code>/<place>   { cards, received, deal } : lisible par le joueur assis, ou par la table si la place
 //                          est un robot ou un joueur déconnecté (pour qu'un téléphone joue à sa place)
-//   decks/<code>   pioche ; index/<code>   date de création (nettoyage après 7 jours)
+//   decks/<code>   pioche, et avec la variante Rebondissements : { pioche, rebond: { pile, tenus } } ; index/<code>   date de création (nettoyage après 7 jours)
 //
 // Chaque coup est validé par le moteur avant d'être écrit, en une seule mise à jour, et les règles
 // refusent toute écriture d'état dont la version n'est pas « version + 1 ».
@@ -18,8 +18,8 @@ import type { Look } from '../app/shop';
 import { draftProfile, saveProfile } from '../app/profile';
 import { type Room, type RoomPlayer, type RoomSnapshot, inviteLink } from '../app/room';
 import {
-  type Card, DEFAULT_VARIANTS, type GameState, type Move, type Variants, applyMove, botGift, botMove, cryptoRng,
-  deal, giveCard, newGame, partner, rematch, teamOf,
+  type Card, type CarteRebond, DEFAULT_VARIANTS, type GameState, type Move, type Rebond, type RebondAction, type Variants, applyMove, botGift, botMove,
+  botRebond, cryptoRng, deal, demander, giveCard, jouerRebond, masquer, newGame, partner, rebondNeuf, rematch, repondre, teamOf,
 } from '../engine';
 import { toast } from '../ui/dom';
 import { DEMO_GUESTS } from '../ui/demo';
@@ -71,6 +71,10 @@ interface HandNode {
   cards: Card[];
   received: Card;
   deal: number;
+  /** Cartes déposées par celui qui joue Mains croisées ou Pickpocket, le temps que ce téléphone réponde */
+  troc?: Card[];
+  /** Les cartes qu'on vient de déposer chez l'autre : on les reprend s'il ne répond pas */
+  colis?: Card[];
 }
 
 export type PublicState = Omit<GameState, 'hands' | 'deck'> & { handCounts: number[] };
@@ -100,6 +104,8 @@ function expired(meta: Meta, turnAt = 0) {
 }
 const turnAtOf = async (code: string) => Number((await get(node('rooms', code, 'turnAt'))).val()) || 0;
 const BOT_THINK_MS = 850;
+/** Mains croisées, Pickpocket : sans réponse du téléphone visé (il dort, ou son app est trop ancienne), l'échange s'annule. */
+const REPONSE_MS = 10_000;
 /** Ordre d'arrivée : le partenaire de l'hôte d'abord, puis les adversaires. */
 const JOIN_ORDER: Record<4 | 6, number[]> = { 4: [0, 2, 1, 3], 6: [0, 3, 1, 4, 2, 5] };
 
@@ -114,6 +120,26 @@ export function botProfile(n: 4 | 6, seat: number) {
 function normMove(m: Move): Move {
   return m.kind === 'seven' ? { ...m, parts: list(m.parts) } : m;
 }
+
+/** Les Rebondissements tels que la table les voit. Un vieux téléphone a pu les perdre en route : la variante repart alors d'un paquet neuf. */
+function normRebond(x: unknown, n: number, on: boolean): Rebond | '' {
+  if (!on) return '';
+  const r = x && typeof x === 'object' ? (x as Record<string, unknown>) : {}, vide = rebondNeuf(n);
+  return {
+    pile: [], tenus: arr<CarteRebond | '?' | ''>(r.tenus, n, () => ''), joue: arr(r.joue, vide.joue.length, () => false),
+    effets: list<Rebond['effets'][number]>(r.effets).map((e) => ({ ...e, reste: list<number>(e.reste) })),
+    double: (r.double as number) ?? -1, demande: (r.demande as Rebond['demande']) ?? '', evts: list<Rebond['evts'][number]>(r.evts),
+  };
+}
+
+/** Le secret des Rebondissements, rangé avec la pioche (au même niveau de protection) : le paquet et la carte que tient chacun. */
+export interface SecretRebond { pile: CarteRebond[]; tenus: (CarteRebond | '')[] }
+export function lirePaquet(v: unknown, n: number): { pioche: Card[]; secret: SecretRebond | null } {
+  const o = v as { pioche?: unknown; rebond?: { pile?: unknown; tenus?: unknown } } | null;
+  if (!o || typeof o !== 'object' || !('pioche' in o || 'rebond' in o)) return { pioche: list<Card>(v), secret: null };
+  return { pioche: list<Card>(o.pioche), secret: { pile: list<CarteRebond>(o.rebond?.pile), tenus: arr<CarteRebond | ''>(o.rebond?.tenus, n, () => '') } };
+}
+const secretDe = (st: GameState) => (st.rebond ? { pile: st.rebond.pile, tenus: st.rebond.tenus.map((c) => (c === '?' ? '' : c)) } : null);
 
 export function normalizePublic(raw: Record<string, unknown>): PublicState {
   const n = raw.n as number;
@@ -143,6 +169,7 @@ export function normalizePublic(raw: Record<string, unknown>): PublicState {
       // Firebase efface les objets vides : chaque place retrouve son compteur de cartes.
       cards: arr<Record<string, number> | null>((raw.stats as Record<string, unknown> | undefined)?.cards, n, () => ({})).map((c) => ({ ...(c ?? {}) })),
     },
+    rebond: normRebond(raw.rebond, n, !!(raw.variants as Variants | undefined)?.rebondissements),
     startedAt: (raw.startedAt as number) ?? 0,
     v: (raw.v as number) ?? 0,
   };
@@ -150,12 +177,15 @@ export function normalizePublic(raw: Record<string, unknown>): PublicState {
 
 export function toPublic(st: GameState): PublicState {
   const { hands, deck: _deck, ...rest } = st;
-  return { ...rest, handCounts: hands.map((h) => h.length) };
+  // La table sait qui tient un Rebondissement, jamais lequel.
+  return { ...rest, rebond: rest.rebond ? masquer(rest.rebond, -1) : '', handCounts: hands.map((h) => h.length) };
 }
 
-export function toFull(pub: PublicState, seat: number, cards: Card[], deck: Card[] = []): GameState {
+/** secret : le paquet et les cartes tenues, quand on joue ou qu'on distribue ; tenue : la sienne seulement, pour l'afficher. */
+export function toFull(pub: PublicState, seat: number, cards: Card[], deck: Card[] = [], secret: SecretRebond | null = null, tenue: CarteRebond | '' = ''): GameState {
   const { handCounts, ...rest } = pub;
-  return { ...rest, hands: handCounts.map((c, s) => (s === seat ? cards.slice() : Array(c).fill('?'))), deck };
+  const rebond = rest.rebond && { ...rest.rebond, pile: secret?.pile.slice() ?? [], tenus: rest.rebond.tenus.map((c, s) => (!c ? '' : secret ? secret.tenus[s] : (s === seat && tenue) || '?')) };
+  return { ...rest, rebond, hands: handCounts.map((c, s) => (s === seat ? cards.slice() : Array(c).fill('?'))), deck };
 }
 
 /** Cartes jouables d'une main pour l'état courant (la carte reçue s'ajoute après l'échange). */
@@ -165,7 +195,7 @@ function cardsOf(h: HandNode | null, st: PublicState): Card[] {
 }
 
 const normHand = (v: Record<string, unknown> | null): HandNode | null =>
-  v ? { cards: list<Card>(v.cards), received: (v.received as Card) ?? '', deal: (v.deal as number) ?? -1 } : null;
+  v ? { cards: list<Card>(v.cards), received: (v.received as Card) ?? '', deal: (v.deal as number) ?? -1, troc: list<Card>(v.troc), colis: list<Card>(v.colis) } : null;
 
 // ---------- Création, arrivée, nettoyage ----------
 
@@ -209,6 +239,14 @@ export class RoomSession implements Room {
   private offs: (() => void)[] = [];
   private handOff: (() => void) | null = null;
   private handSeat = -1;
+  /** Sa carte Rebondissement (variante) : le seul morceau du secret que ce téléphone écoute. */
+  private tenue: CarteRebond | '' = '';
+  private tenueOff: (() => void) | null = null;
+  private tenueCle = '';
+  /** Version de l'état auquel ce téléphone a déjà répondu (Mains croisées, Pickpocket) */
+  private repondu = -1;
+  private guet = 0;
+  private guetV = -1;
   private online_: OnlineGame | null = null;
   private startTimer = 0;
   private driveTimer = 0;
@@ -331,6 +369,7 @@ export class RoomSession implements Room {
           };
         }
         this.watchHand();
+        this.watchTenue();
         this.afterChange();
         resolve();
       }, (err) => {
@@ -380,9 +419,12 @@ export class RoomSession implements Room {
     this.offs = [];
     this.handOff?.();
     this.handOff = null;
+    this.tenueOff?.();
+    this.tenueOff = null;
     this.subs.clear();
     clearTimeout(this.startTimer);
     clearTimeout(this.driveTimer);
+    clearTimeout(this.guet);
     // Une partie à ton rythme garde ta place : tu reviens quand tu veux.
     if (r && r.meta.status === 'waiting' && seat >= 0 && !r.meta.slow) set(node('rooms', this.code, 'seats', seat), null).catch(() => undefined);
     if (this.watcher) {
@@ -543,6 +585,8 @@ export class RoomSession implements Room {
     if (r && this.isHost && r.meta.status === 'countdown' && !this.startTimer)
       this.startTimer = window.setTimeout(() => this.startGame().catch((e) => toast('Démarrage impossible : ' + e.message)), COUNTDOWN_MS);
     this.emit();
+    this.repondreSiVise();
+    this.guetter();
   }
 
   private watchHand() {
@@ -556,12 +600,35 @@ export class RoomSession implements Room {
     this.handOff = onValue(node('hands', this.code, seat), (snap) => {
       this.hand = normHand(snap.val());
       this.emit();
+      this.repondreSiVise();
     }, () => {
       // Lecture refusée : la place n'est pas encore confirmée par le serveur. On réessaie.
       this.handOff = null;
       this.handSeat = -1;
       setTimeout(() => this.watchHand(), 800);
     });
+  }
+
+  /** Variante Rebondissements : sa propre carte, rangée avec la pioche. */
+  private watchTenue() {
+    const seat = this.mySeat, cle = seat >= 0 && this.room?.meta.variants.rebondissements ? String(seat) : '';
+    if (cle === this.tenueCle) return;
+    this.tenueOff?.();
+    this.tenueOff = null;
+    this.tenueCle = cle;
+    this.tenue = '';
+    if (!cle) return;
+    this.tenueOff = onValue(node('decks', this.code, 'rebond', 'tenus', seat), (snap) => {
+      this.tenue = (snap.val() as CarteRebond) ?? '';
+      this.emit();
+    }, () => {
+      this.tenueOff = null;
+      this.tenueCle = '';
+      setTimeout(() => this.watchTenue(), 800);
+    });
+  }
+  myTenue() {
+    return this.tenue;
   }
 
   myCards(): Card[] {
@@ -608,20 +675,124 @@ export class RoomSession implements Room {
     fresh.v = (r.state?.v ?? -1) + 1;
     fresh.startedAt = Date.now();
     const dealt = deal(fresh, cryptoRng);
+    this.repondu = -1;
     await update(ref(database()), {
       [`v2/rooms/${this.code}/meta/status`]: 'playing',
       [`v2/rooms/${this.code}/state`]: toPublic(dealt),
       [`v2/rooms/${this.code}/turnAt`]: serverTimestamp(),
-      [`v2/decks/${this.code}`]: dealt.deck,
+      [`v2/decks/${this.code}`]: this.paquetDe(dealt),
       ...this.handsUpdate(dealt, [...Array(r.meta.n).keys()]),
     });
+  }
+
+  /** Ce qu'on range dans decks/<code> : la pioche, et le secret des Rebondissements quand la variante est jouée. */
+  private paquetDe(next: GameState) {
+    const secret = secretDe(next);
+    return secret ? { pioche: next.deck, rebond: secret } : next.deck;
+  }
+  /** Les mains de ces places, et le secret des Rebondissements s'il y en a un. */
+  private apres(next: GameState, seats: number[]) {
+    const secret = secretDe(next);
+    return { ...this.handsUpdate(next, seats), ...(secret ? { [`v2/decks/${this.code}/rebond`]: secret } : {}) };
+  }
+  /** L'état complet pour faire jouer `seat` : avec la variante, on lit le paquet et les cartes tenues (un BOUM en fait piocher une, un Boomerang peut partir). */
+  private async complet(st: PublicState, seat: number, cards: Card[]) {
+    const secret = st.rebond ? lirePaquet((await get(node('decks', this.code))).val(), st.n).secret : null;
+    return toFull(st, seat, cards, [], secret);
   }
 
   async play(m: Move) {
     const st = this.room!.state!;
     const seat = this.mySeat;
-    const next = applyMove(toFull(st, seat, this.myCards()), m);
-    await this.write(next, this.handsUpdate(next, [seat]));
+    const next = applyMove(st.rebond ? await this.complet(st, seat, this.myCards()) : toFull(st, seat, this.myCards()), m);
+    await this.write(next, this.apres(next, [seat]));
+  }
+
+  // ---------- Rebondissements ----------
+
+  /** La main de cette place se lit-elle d'ici ? (un robot, ou un joueur absent d'une partie en direct) */
+  private lisible(seat: number) {
+    const u = this.room!.seats[seat];
+    return u === BOT || (!this.room!.meta.slow && !this.isOnline(u));
+  }
+  /** Peut-on échanger des cartes avec elle ? Présent, son téléphone répond ; absent d'une partie à ton rythme, personne ne peut ouvrir sa main. */
+  joignable(seat: number) {
+    return this.lisible(seat) || this.isOnline(this.room!.seats[seat]);
+  }
+  async rebondir(a: RebondAction) {
+    const st = this.room!.state!, seat = this.mySeat;
+    await this.rebondirPour(await this.complet(st, seat, this.myCards()), seat, a);
+  }
+  private async rebondirPour(full: GameState, seat: number, a: RebondAction) {
+    if ((a.c !== 'mains' && a.c !== 'pickpocket') || a.a === undefined) {
+      const next = jouerRebond(full, a, cryptoRng);
+      return this.write(next, this.apres(next, [seat]));
+    }
+    if (this.lisible(a.a)) {
+      const st = this.room!.state!, h = normHand((await get(node('hands', this.code, a.a))).val());
+      full.hands[a.a] = cardsOf(h, st);
+      const next = jouerRebond(full, a, cryptoRng);
+      return this.write(next, this.apres(next, [seat, a.a]));
+    }
+    // Un joueur présent : sa main n'est lisible que par son téléphone. On y dépose nos cartes, il répond tout seul.
+    const { st: next, colis } = demander(full, a);
+    const mien = { cards: next.hands[seat].filter((c) => c !== '?'), received: '', deal: next.dealNo, colis };
+    await this.write(next, { ...this.apres(next, []), [`v2/hands/${this.code}/${seat}`]: mien, [`v2/hands/${this.code}/${a.a}/troc`]: colis });
+  }
+  /**
+   * Une question reste sans réponse : celui qui a joué la carte (ou le meneur, pour un robot ou un absent) débloque la partie.
+   * Le joueur visé n'est plus là : on ouvre sa main. Il est là mais son téléphone ne répond pas : chacun garde ses cartes.
+   */
+  private guetter() {
+    const st = this.room?.state, d = st?.rebond ? st.rebond.demande : '';
+    if (!st || !d) { clearTimeout(this.guet); this.guetV = -1; return; }
+    if (this.guetV === st.v) return;
+    clearTimeout(this.guet);
+    this.guetV = st.v;
+    const v = st.v, agir = async () => {
+      const now = this.room?.state;
+      if (!now || now.v !== v || this.watcher) return;
+      if (d.par === this.mySeat || (this.isDriver() && this.automated(d.par))) {
+        const main = async (s: number) => (s === this.mySeat ? this.hand : normHand((await get(node('hands', this.code, s))).val()));
+        try {
+          const lui = this.lisible(d.a) ? await main(d.a) : null;
+          if (lui) return await this.repondrePour(lui);
+          const moi = await main(d.par);
+          if (moi && now.rebond) {
+            await this.write(toFull({ ...now, rebond: { ...now.rebond, demande: '' }, v: v + 1 }, -1, []), {
+              [`v2/hands/${this.code}/${d.par}`]: { cards: [...cardsOf(moi, now), ...(moi.colis ?? [])], received: '', deal: now.dealNo },
+              [`v2/hands/${this.code}/${d.a}/troc`]: null,
+            });
+            if (d.par === this.mySeat) toast('Son téléphone n’a pas répondu : chacun garde ses cartes.', 3200);
+            return;
+          }
+        } catch (e) { console.warn('échange de cartes', e); }
+      }
+      this.guet = window.setTimeout(() => void agir(), REPONSE_MS / 2);
+    };
+    this.guet = window.setTimeout(() => void agir(), REPONSE_MS);
+  }
+  /** Ce téléphone est visé par Mains croisées ou Pickpocket : il ouvre sa main et répond, sans rien demander à son joueur. */
+  private repondreSiVise() {
+    const st = this.room?.state, d = st?.rebond ? st.rebond.demande : '';
+    if (!st || !d || d.a !== this.mySeat || this.repondu === st.v || !this.hand?.troc?.length) return;
+    this.repondu = st.v;
+    this.repondrePour(this.hand).catch((e) => {
+      console.warn('échange de cartes', e);
+      // Refusée (réseau) : on retente si la question est toujours posée.
+      setTimeout(() => { if (this.repondu === st.v) this.repondu = -1; this.repondreSiVise(); }, 900);
+    });
+  }
+  private async repondrePour(h: HandNode) {
+    const st = this.room!.state!, d = st.rebond ? st.rebond.demande : '';
+    if (!d || !st.rebond) return;
+    const r = repondre(cardsOf(h, st), d.c, h.troc ?? [], cryptoRng);
+    const next = toFull({ ...st, rebond: { ...st.rebond, demande: '' }, v: st.v + 1 }, -1, []);
+    await this.write(next, {
+      [`v2/hands/${this.code}/${d.a}`]: { cards: r.main, received: '', deal: st.dealNo },
+      // La carte prise arrive par la même boîte que celle du partenaire ; une main entière remplace la sienne.
+      ...(d.c === 'mains' ? { [`v2/hands/${this.code}/${d.par}/cards`]: r.rendues } : { [`v2/hands/${this.code}/${d.par}/received`]: r.rendues[0] }),
+    });
   }
 
   async give(card: Card) {
@@ -701,11 +872,12 @@ export class RoomSession implements Room {
       if (this.dealtV === st.v) return;
       this.dealtV = st.v;
       return run(async () => {
-        const deck = list<Card>((await get(node('decks', this.code))).val());
-        const full = toFull(st, -1, [], deck);
+        const { pioche, secret } = lirePaquet((await get(node('decks', this.code))).val(), st.n);
+        // Une nouvelle partie (revanche) repart d'un paquet de Rebondissements neuf.
+        const full = toFull(st, -1, [], pioche, st.rebond && st.dealNo ? secret : null);
         full.hands = full.hands.map(() => []);
         const next = deal(full, cryptoRng);
-        await this.write(next, { [`v2/decks/${this.code}`]: next.deck, ...this.handsUpdate(next, [...Array(st.n).keys()]) });
+        await this.write(next, { [`v2/decks/${this.code}`]: this.paquetDe(next), ...this.handsUpdate(next, [...Array(st.n).keys()]) });
       });
     }
     if (st.phase === 'exchange') {
@@ -725,6 +897,8 @@ export class RoomSession implements Room {
         await this.giveFor(seat, botGift(full, seat), h);
       });
     }
+    // Mains croisées, Pickpocket : on attend la réponse du téléphone visé (voir guetter).
+    if (st.rebond && st.rebond.demande) return;
     if (st.phase !== 'play' || !this.automated(st.turn)) return;
     // Un robot réfléchit un peu ; un joueur absent (app fermée, réseau perdu) garde 30 s pour revenir. Un joueur présent n'a pas de chrono.
     const wait = r.seats[st.turn] === BOT ? BOT_THINK_MS : this.patience(st.turn);
@@ -735,9 +909,12 @@ export class RoomSession implements Room {
       run(async () => {
         const seat = now.turn;
         const h = normHand((await get(node('hands', this.code, seat))).val());
-        const full = toFull(now, seat, cardsOf(h, now));
+        const full = now.rebond ? await this.complet(now, seat, cardsOf(h, now)) : toFull(now, seat, cardsOf(h, now));
+        // Un robot joue aussi ses Rebondissements ; un joueur absent garde le sien pour son retour.
+        const a = now.rebond && this.room!.seats[seat] === BOT ? botRebond(full, cryptoRng) : null;
+        if (a && (a.a === undefined || this.joignable(a.a))) return this.rebondirPour(full, seat, a);
         const next = applyMove(full, botMove(full, cryptoRng));
-        await this.write(next, this.handsUpdate(next, [seat]));
+        await this.write(next, this.apres(next, [seat]));
       });
     }, wait);
   }
@@ -815,7 +992,7 @@ export class OnlineGame implements GameSource {
   }
 
   private view(): GameState {
-    return toFull(this.s.room!.state!, this.s.mySeat, this.s.myCards());
+    return toFull(this.s.room!.state!, this.s.mySeat, this.s.myCards(), [], null, this.s.myTenue());
   }
 
   /** Nouvel état ou nouvelle main reçue : on prévient l'écran (une fois la main de la donne arrivée). */
@@ -839,7 +1016,7 @@ export class OnlineGame implements GameSource {
     const next = this.view();
     const prev = this.state;
     const pareil = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-    if (next.v === prev.v && next.turn === prev.turn && pareil(next.hands[this.mySeat], prev.hands[this.mySeat]) && pareil(next.exchange, prev.exchange)) {
+    if (next.v === prev.v && next.turn === prev.turn && pareil(next.hands[this.mySeat], prev.hands[this.mySeat]) && pareil(next.exchange, prev.exchange) && pareil(next.rebond, prev.rebond)) {
       // Rien de neuf à animer (ex. un joueur s'est déconnecté) : le meneur peut devoir agir.
       if (this.idle) this.s.drive();
       return;
@@ -883,6 +1060,12 @@ export class OnlineGame implements GameSource {
 
   play(m: Move) {
     this.s.play(m).catch(() => toast('Le coup n’a pas passé (quelqu’un a joué en même temps ?). Réessaie.', 2600));
+  }
+  rebondir(a: RebondAction) {
+    this.s.rebondir(a).catch(() => toast('Ta carte n’a pas pu être jouée. Réessaie.', 2600));
+  }
+  joignable(seat: number) {
+    return this.s.joignable(seat);
   }
   give(card: string) {
     // Pendant l'échange, tout le monde donne en même temps : si un autre don passe avant le nôtre,
