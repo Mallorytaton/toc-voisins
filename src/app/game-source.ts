@@ -2,6 +2,8 @@
 // L'écran du plateau anime chaque changement d'état, puis appelle settled().
 import { applyMove, botGift, botMove, botRebond, cloneState, cryptoRng, deal, DEFAULT_VARIANTS, type GameState, giveCard, jouerRebond, legalMoves, type Move, newGame, type Rank, rankOf, type RebondAction, rebondActions, rematch, type Variants } from '../engine';
 import type { CharId, ColorName } from '../ui/kit/data';
+import type { Jet, Lancer } from './lancers';
+import { type Prono, type Pronostics, type Vote, premierBoum, pronoRobot } from './pronos';
 import type { Look } from './shop';
 
 export interface SeatPlayer {
@@ -53,9 +55,12 @@ export interface GameSource {
   nextRules?(): { variants: Variants; mine: boolean; host: string };
   setNextRules?(v: Variants): void;
   leave(): void;
-  /** En ligne : envoie une émote à la table, et reçoit celles des autres. */
-  emote?(t: string): void;
-  onEmote?(cb: (seat: number, t: string) => void): () => void;
+  /** En ligne : les réactions des autres. jet : ce qu'il lance, et sur qui ; null : la phrase d'une ancienne version. */
+  onEmote?(cb: (seat: number, t: string, jet: Jet | null) => void): () => void;
+  /** En ligne : réagit en lançant quelque chose à un joueur, devant toute la table. */
+  jeter?(quoi: Lancer, cible: number): void;
+  /** Les pronostics de la partie (pas en initiation). */
+  readonly pronos?: Pronostics;
   /** En ligne : la revanche part quand tous les joueurs (hors robots) sont d'accord. */
   rematchVotes?(): RematchVote[];
   voteRematch?(): void;
@@ -107,6 +112,10 @@ export class LocalGame implements GameSource {
   readonly local = true;
   readonly mySeat = 0;
   state: GameState;
+  /** Les pronostics : ton vote, ceux des robots, et le premier BOUM dès qu'il arrive. */
+  private vote: { cle: string; p: Prono } | null = null;
+  private boum: { cle: string; seat: number } | null = null;
+  readonly pronos?: Pronostics;
   private subs = new Set<(prev: GameState, reset: boolean) => void>();
   private timer = 0;
   private dealStart: GameState | null = null;
@@ -117,6 +126,16 @@ export class LocalGame implements GameSource {
     this.state = newGame(n, variants, n - 1);
     this.state.startedAt = Date.now();
     setTimeout(() => this.dealNow(), 300);
+    if (initiation) return;
+    const cle = () => String(this.state.startedAt);
+    this.pronos = {
+      get cle() { return cle(); },
+      pose: '',
+      votes: () => this.players.flatMap<Vote>((p, seat) => (p.bot ? [{ seat, bot: true, ...pronoRobot(cle(), seat, this.state.n) }]
+        : this.vote?.cle === cle() ? [{ seat, bot: false, ...this.vote.p }] : [])),
+      voter: (p) => { this.vote = { cle: cle(), p }; },
+      premier: () => (this.boum?.cle === cle() ? this.boum.seat : null),
+    };
   }
 
   subscribe(cb: (prev: GameState, reset: boolean) => void) {
@@ -174,6 +193,7 @@ export class LocalGame implements GameSource {
     clearTimeout(this.timer);
     const prev = this.state;
     this.state = rematch({ ...prev, variants: this.suivantes ?? prev.variants });
+    this.state.startedAt = Date.now();
     this.suivantes = null;
     this.subs.forEach((cb) => cb(prev, true));
     setTimeout(() => this.dealNow(), 300);
@@ -237,8 +257,9 @@ export class LocalGame implements GameSource {
   }
 
   private set(next: GameState) {
-    const prev = this.state;
+    const prev = this.state, frappe = premierBoum(prev, next);
     this.state = next;
+    if (frappe !== null) this.boum = { cle: String(next.startedAt), seat: frappe };
     this.subs.forEach((cb) => cb(prev, false));
   }
 }

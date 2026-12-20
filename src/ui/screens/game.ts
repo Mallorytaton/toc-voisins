@@ -18,10 +18,14 @@ import { anime, bille3d, charger, chargerMot, film, fondImage, mot3d, motPret, r
 import { askRelief, relief, reliefAvailable, reliefOn, setReliefPref } from '../board/relief';
 import { criOf, lookOf } from '../../app/shop';
 import { deNom, h, toast as pageToast } from '../dom';
-import { COL, EMOTES, SEAT_COLORS, TEAM_BG, TEAM_INK, TEAM_NAMES, cardLook } from '../kit/data';
+import { COL, SEAT_COLORS, TEAM_BG, TEAM_INK, TEAM_NAMES, cardLook } from '../kit/data';
 import { ICONS, avatar, bille, billeSkin, button, cardBack, icon, pauseButton, playingCard, segmented, suitIcon } from '../kit/kit';
 import { type Humeur, regarder, setHumeur } from '../kit/perso';
 import { boomFx } from '../board/boom';
+import { IMAGES_LANCERS, lancers, vignette } from '../board/lancers';
+import { type Assis, annoncePremier, etiquettePronos, feuillePronos, feuilleVerdict } from '../pronos';
+import { LANCERS, type Lancer, TOUS_LANCERS, apresBoum, ciblesDe, riposte, texteJet } from '../../app/lancers';
+import { premierBoum, pronosOn, setPronosOn, verdicts } from '../../app/pronos';
 import { type Pose as PoseCarte, cartes3d } from '../board/cartes3d';
 import { etincelles } from '../board/etincelles';
 import * as Rb from '../board/rebonds';
@@ -38,7 +42,6 @@ import { fond } from '../fond';
 import { type Planche, type PlancheActor, type PlancheCase, burstEl, plancheDouble, plancheEl, sharePlanche } from '../planche';
 import { GAINS } from '../../app/progress';
 
-const REPLIES = ['Aïe !', 'Tu vas voir…', 'Hahaha', 'Pas mal du tout', 'Sérieux ?'];
 const STAGE_W = 393;
 const STAGE_H = 750;
 /** Le cadre du plateau (360 × 360) dans la scène */
@@ -501,14 +504,19 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void; onRebuild?:
   // BOUM : ta bille surgit au bas du plateau. Elle jubile quand ton équipe frappe, elle panique quand tu es touché.
   const coupDOeil = (s: number, humeur: Humeur) => {
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const el = h('div', { class: 'boum-peek', 'aria-hidden': 'true' }, billeDe(s, humeur, 62));
+    passerLaTete(s, humeur, 1700);
+  };
+  /** Une bille passe la tête au bas du plateau pendant `ms`. */
+  const passerLaTete = (s: number, humeur: Humeur, ms: number) => {
+    const face = billeDe(s, humeur, 62), el = h('div', { class: 'boum-peek', 'aria-hidden': 'true' }, face);
     (fold ? stageTop : stage).append(el);
     const a = el.animate?.([
-      { translate: '0 60px', opacity: 0 }, { translate: '0 0', opacity: 1, offset: 0.18 },
-      { translate: '0 0', opacity: 1, offset: 0.82 }, { translate: '0 60px', opacity: 0 },
-    ], { duration: 1700, easing: 'cubic-bezier(.3,1.4,.5,1)' });
+      { translate: '0 60px', opacity: 0, easing: 'cubic-bezier(.3,1.4,.5,1)' }, { translate: '0 0', opacity: 1, offset: 280 / ms },
+      { translate: '0 0', opacity: 1, offset: 1 - 240 / ms, easing: 'ease-in' }, { translate: '0 60px', opacity: 0 },
+    ], { duration: ms });
     if (a) a.onfinish = () => el.remove();
-    else setTimeout(() => el.remove(), 1700);
+    else setTimeout(() => el.remove(), ms);
+    return { face, x: el.offsetLeft + el.offsetWidth / 2, y: el.offsetTop + el.offsetHeight / 2 };
   };
   // Fin de partie en grand : tout l'écran aux couleurs de l'équipe gagnante.
   let victoryEl: HTMLElement | null = null;
@@ -849,9 +857,20 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void; onRebuild?:
   const emoteBtn = h('button', { class: 'btn-round btn-round--lg emote-btn', type: 'button', 'aria-label': 'Émotes', 'aria-expanded': 'false' },
     icon(ICONS.chat, 24, 2.8));
   tickUnder(emoteBtn);
+  const ciblesEl = h('div', { class: 'pop__cibles' });
+  const choisirCible = (k: Lancer) => {
+    const cibles = ciblesDe(k, N, me);
+    // Taper dans la main : il n'y a que ton partenaire, inutile de demander.
+    if (cibles.length === 1) return lancer(k, cibles[0]);
+    tap('touche');
+    ciblesEl.replaceChildren(
+      h('div', { class: 'pop__cibles-tete' }, tickUnder(h('button', { type: 'button', 'aria-label': 'Retour aux réactions', onclick: () => emotePop.classList.remove('pop--cibles') }, '‹')), vignette(k), h('span', { class: 'pop__title' }, LANCERS[k].titre)),
+      h('div', { class: 'pop__qui' }, ...cibles.map((s) => tickUnder(h('button', { type: 'button', 'aria-label': nameOf(s), onclick: () => lancer(k, s) }, avatar(avEls[s].char, avEls[s].color, 46), h('span', null, nameOf(s)))))));
+    emotePop.classList.add('pop--cibles');
+  };
   const emotePop = h('div', { class: 'pop pop--emotes', hidden: true },
-    // Les émojis seuls (sans texte) s'affichent en plus grand.
-    ...EMOTES.map((t) => tickUnder(h('button', { type: 'button', class: /\p{L}/u.test(t) ? undefined : 'pop__emoji', onclick: () => sendEmote(t) }, t))));
+    h('div', { class: 'pop__lancers' }, ...TOUS_LANCERS.map((k) => tickUnder(h('button', { type: 'button', class: LANCERS[k].gentil ? 'pop__gentil' : undefined, onclick: () => choisirCible(k) }, vignette(k), h('span', null, LANCERS[k].nom))))),
+    ciblesEl);
   // Chat de table (en ligne) : toute la table voit la conversation ; les messages des autres passent aussi en bulle.
   const chatList = h('div', { class: 'table-chat__list', 'aria-live': 'polite' });
   const chatInput = h('input', { class: 'table-chat__input', type: 'text', maxlength: 140, placeholder: 'Écrire à la table…', 'aria-label': 'Message à la table', enterkeyhint: 'send', autocomplete: 'off' }) as HTMLInputElement;
@@ -1010,6 +1029,8 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void; onRebuild?:
   };
   const setEmotes = (open: boolean) => {
     emotePop.hidden = !open;
+    emotePop.classList.remove('pop--cibles');
+    root.classList.toggle('game--reagit', open);
     emoteBtn.setAttribute('aria-expanded', String(open));
     chatPop.hidden = !open || !src.chat || drawerOn;
     // Pliant : le bouton ouvre aussi de quoi écrire à la table (en livre, le champ est toujours là).
@@ -1052,16 +1073,63 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void; onRebuild?:
     if (!chatPop.contains(t) && !emotePop.contains(t) && !emoteBtn.contains(t) && !pliSaisie.contains(t)) setEmotes(false);
   };
   document.addEventListener('pointerdown', closeOutside, true);
-  const sendEmote = (t: string) => {
-    tap('touche');
-    setEmotes(false);
-    bubble(me, t);
-    src.emote?.(t);
-    if (src.local) {
-      const others = [...Array(N).keys()].filter((k) => k !== me);
-      setTimeout(() => bubble(others[Math.floor(Math.random() * others.length)], REPLIES[Math.floor(Math.random() * REPLIES.length)]), 950);
-    }
+  // ---------- Les réactions : ce que les billes se lancent (src/ui/board/lancers.ts) ----------
+  const jets = lancers({
+    hote: () => (fold ? stageTop : stage),
+    moi: watching ? -1 : me,
+    visage: (s) => {
+      const el = (fold && avMode() === 'fiches' ? ficheEls.get(s)?.face : null) ?? avEls[s].face;
+      return el.getBoundingClientRect().width ? el : null;
+    },
+    surgir: (ms) => passerLaTete(me, 'content', ms),
+    coin: () => emoteBtn,
+    humeur: (s, humeur, ms, face) => {
+      if (face) setHumeur(face, avEls[s].char, avEls[s].color, humeur);
+      else setFlash(s, humeur, ms);
+    },
+    couleur: (s) => tint(s).c,
+    senti: () => tap('choc'),
+  });
+  /** Une page BOUM couvre la table : les lancers attendent qu'elle s'en aille. */
+  let boumOuverte = false;
+  const montrerJet = async (de: number, k: Lancer, vers: number) => {
+    const moiAussi = (s: number) => s === me && !watching;
+    pushEmote(de, texteJet(k, moiAussi(vers) ? 'toi' : nameOf(vers)));
+    for (let i = 0; i < 40 && boumOuverte && !disposed; i++) await sleep(120);
+    if (disposed || victoryEl) return;
+    // Animations réduites, ou persos hors de l'écran (manette) : un mot suffit.
+    if (!calm() && !manette() && await jets.jouer(de, k, vers).catch(() => false)) return;
+    if (!disposed) toast(`${moiAussi(de) ? 'Toi' : nameOf(de)} : ${texteJet(k, moiAussi(vers) ? 'toi' : nameOf(vers))}`, 2200);
   };
+  let dernierJet = 0;
+  const lancer = (k: Lancer, vers: number) => {
+    setEmotes(false);
+    if (Date.now() - dernierJet < 1500) return toast('Doucement, ça glisse !', 1300);
+    dernierJet = Date.now();
+    tap('touche');
+    void montrerJet(me, k, vers);
+    src.jeter?.(k, vers);
+    if (src.local && k !== 'main') riposter(k, vers);
+  };
+  /** D'un toucher (pliants) : la fenêtre s'ouvre directement sur « à qui ? ». */
+  const raccourci = (k: Lancer) => { if (k !== 'main') setEmotes(true); choisirCible(k); };
+  /** Contre des robots : celui qu'on vise répond souvent, une farce pour une farce, une gentillesse pour une gentillesse. */
+  const riposter = (k: Lancer, s: number) => setTimeout(() => {
+    if (!disposed && !victoryEl && Math.random() < 0.65) void montrerJet(s, riposte(k), me);
+  }, 2900);
+  /** Contre des robots : après un BOUM, ils réagissent aussi entre eux. La victime se venge, ou le partenaire félicite. */
+  const robotsReagissent = (by: number, hit: number[]) => {
+    const bot = (s: number) => src.players[s].bot, ami = partner(N, by), v = hit.find((s) => bot(s) && teamOf(N, s) !== teamOf(N, by));
+    const r = Math.random();
+    const jet: [number, Lancer, number] | null = v !== undefined && r < 0.4 ? [v, riposte('tomate'), by] : bot(ami) && r < 0.65 ? [ami, Math.random() < 0.5 ? 'main' : 'couronne', by] : null;
+    // La page BOUM passe d'abord (montrerJet l'attend) ; sans elle, on laisse la bille retomber dans sa réserve.
+    if (jet) setTimeout(() => { if (!disposed && !victoryEl) void montrerJet(...jet); }, 2400);
+  };
+  /** Réagir depuis la page BOUM : trois idées, selon qui a frappé qui. */
+  const reagirJets = (by: number, hit: number[], done: () => void) => apresBoum(N, me, by, hit).map(({ k, a }) => tickUnder(h('button', {
+    class: 'react-jet' + (LANCERS[k].gentil ? ' react-jet--gentil' : ''), type: 'button', 'aria-label': `${LANCERS[k].nom.replace(' !', '')} pour ${nameOf(a)}`,
+    onclick: (e: Event) => { e.stopPropagation(); done(); lancer(k, a); },
+  }, vignette(k))));
   const choicePop = h('div', { class: 'pop pop--choice', hidden: true });
   stage.append(toastBox, chatPop, emotePop, choicePop);
 
@@ -1119,8 +1187,8 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void; onRebuild?:
   //   en livre     : une page de chaque côté, rien sur la pliure ;
   //   en chevalet  : le plateau debout dans le volet du haut, la main à plat dans celui du bas ;
   //   à clapet     : pareil, sur un écran de téléphone.
-  /** Les trois réactions sous le pouce (les autres sont derrière le bouton rond). */
-  const QUICK = ['Bien joué !', 'Oh là là !', 'Aïe…'];
+  /** Quatre réactions sous le pouce (les autres sont derrière le bouton rond). */
+  const SOUS_LE_POUCE: Lancer[] = ['main', 'coeur', 'tomate', 'enclume'];
   const pliCase = h('div', { class: 'pli__case', 'aria-hidden': 'true' }, h('i'), h('b'), h('b'), h('u'));
   if (view.rebond) pliCase.insertBefore(h('div', { class: 'g-ciel' }, h('i'), h('i'), h('i')), pliCase.lastChild).after(h('div', { class: 'g-recule' }));
   const pliTete = h('div', { class: 'pli__tete' });
@@ -1142,7 +1210,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void; onRebuild?:
   const pliFeed = h('div', { class: 'pli__feed', role: 'log', 'aria-label': 'La table' });
   const pliBoite = h('div', { class: 'pli__boite' }, pliFeed);
   const pliPuces = h('div', { class: 'pli__puces', hidden: !!src.initiation },
-    ...QUICK.map((t) => tickUnder(h('button', { class: 'pli__puce', type: 'button', onclick: () => sendEmote(t) }, t))));
+    ...SOUS_LE_POUCE.map((k) => tickUnder(h('button', { class: 'pli__puce pli__puce--jet' + (LANCERS[k].gentil ? ' react-jet--gentil' : ''), type: 'button', 'aria-label': LANCERS[k].nom, onclick: () => raccourci(k) }, vignette(k)))));
   const pliSaisie = h('div', { class: 'pli__saisie' });
   const pliBavards = h('div', { class: 'pli__bavards' }, pliOnglets, pliBoite, pliPuces, pliSaisie);
   const pliRecit = h('div', { class: 'pli__recit' });
@@ -2757,6 +2825,10 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void; onRebuild?:
    * by : celui qui joue le coup ; hit : ceux dont une bille repart (jamais lui-même) ; replaying : le coup est rejoué à la fin.
    */
   const boumPage = async (by: number, hit: number[], card: Card, tag: string, replaying: boolean, after: GameState) => {
+    boumOuverte = true;
+    try { await boumPlanche(by, hit, card, tag, replaying, after); } finally { boumOuverte = false; }
+  };
+  const boumPlanche = async (by: number, hit: number[], card: Card, tag: string, replaying: boolean, after: GameState) => {
     toastBox.replaceChildren();
     sfx('moment');
     // Pliant grand ouvert : le BOUM prend toute la double page.
@@ -2780,7 +2852,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void; onRebuild?:
     const closed = new Promise<void>((r) => { done = r; });
     const react = !replaying && !src.initiation
       ? h('div', { class: 'g-boum__react' }, h('span', null, 'Réagis'),
-        ...['Bien joué !', 'Oh là là !', 'Aïe…'].map((t) => tickUnder(h('button', { type: 'button', onclick: (e: Event) => { e.stopPropagation(); sendEmote(t); done(); } }, t))))
+        ...reagirJets(by, hit, () => done()))
       : null;
     // Elle voit venir le coup, puis le prend.
     const victime = face(v, 112, calm() ? 'ko' : 'panique');
@@ -2846,7 +2918,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void; onRebuild?:
     const closed = new Promise<void>((r) => { done = r; });
     const react = !replaying && !src.initiation
       ? h('div', { class: 'pb__react' }, h('span', null, 'Réagis'),
-        ...QUICK.map((t) => tickUnder(h('button', { type: 'button', onclick: (e: Event) => { e.stopPropagation(); sendEmote(t); done(); } }, t))))
+        ...reagirJets(by, hit, () => done()))
       : null;
     const inner = h('div', { class: 'pb__in' },
       h('i', { class: 'pb__burst pb__burst--encre' }), h('i', { class: 'pb__burst pb__burst--jaune' }), h('i', { class: 'pb__burst pb__burst--blanc' }),
@@ -3750,7 +3822,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void; onRebuild?:
         : move.kind === 'swap' ? (move.target.s === me ? 'Échange !' : `Échange ! Désolé, ${nameOf(move.target.s)}.`)
           : move.kind === 'step' && move.steps < 0 ? 'Recule pour mieux sauter !'
             : victim ? 'BOUM ! Bien visé.' : move.kind === 'step' && move.steps >= 10 ? 'Grosse avance !' : 'Beau coup !');
-    } else if (Math.random() < 0.3 && src.local) bubble(seat, REPLIES[Math.floor(Math.random() * REPLIES.length)]);
+    }
     await sleep(380);
     let crepe: PawnRef | null = null;
     if (move.kind === 'exit') {
@@ -3836,6 +3908,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void; onRebuild?:
       // Les persos réagissent : ceux qu'on renvoie sont sonnés, puis enragent ; celui qui frappe jubile.
       const hitSeats = [...new Set(caps.map((v) => v.s))];
       hitSeats.forEach((s) => { if (s !== seat) setFlash(s, 'ko', 1500); });
+      if (src.local && !src.initiation && replay === undefined) robotsReagissent(seat, hitSeats);
       // Dans la main : fort quand une de tes billes repart dans ta réserve, net quand c'est toi qui renvoies,
       // et un petit choc pour toute la table quand le plateau tremble.
       if (!crepe) feel(caps.some((v) => v.s === me) ? 'aie' : mine ? 'boum' : 'choc', true);
@@ -4006,6 +4079,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void; onRebuild?:
         // Il manque des coups entre les deux (connexion coupée un moment) : on rattrape.
         if (!e.reset && e.next.v > e.prev.v + 1) await rattraper(e.prev, e.next);
         else await animate(e.prev, e.next, e.reset);
+        if (!e.reset) annoncerPremier(e.prev, e.next);
       } catch (err) {
         // Une animation qui échoue ne doit jamais figer la partie : l'écran se recale sur l'état réel et continue.
         console.warn('animation', err);
@@ -4019,6 +4093,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void; onRebuild?:
     if (disposed) return;
     render();
     src.settled();
+    proposerPronos();
   };
   const avecRebond = !!src.state.rebond;
   const unsub = src.subscribe((prev, reset) => {
@@ -4026,7 +4101,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void; onRebuild?:
     queue.push({ prev, next: src.state, reset });
     void pump();
   });
-  const unsubEmote = src.onEmote?.((seat, t) => bubble(seat, t));
+  const unsubEmote = src.onEmote?.((seat, t, jet) => (jet ? void montrerJet(seat, jet.k, jet.a) : bubble(seat, t)));
   const unsubChat = src.onChat?.((lines, fresh) => {
     renderChat(lines);
     for (const m of fresh) {
@@ -4042,6 +4117,50 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void; onRebuild?:
     closeSheet();
     sheet = h('div', { class: 'sheet-wrap', onclick: (e: Event) => { if (e.target === sheet) closeSheet(); } }, h('div', { class: 'sheet', role: 'dialog' }, ...kids));
     root.append(sheet);
+  };
+  // ---------- Les pronostics (src/app/pronos.ts) ----------
+  const assis = (s: number): Assis => ({ seat: s, nom: nameOf(s), char: avEls[s].char, color: avEls[s].color, moi: s === me && !watching });
+  let votePro: HTMLElement | null = null;
+  /** Avant la première carte de la partie, une seule fois : les deux questions. */
+  const proposerPronos = () => {
+    const p = src.pronos, debut = view.phase === 'exchange' && view.dealNo === 0;
+    // La première donne est partie : on ne vote plus.
+    if (votePro && votePro === sheet && !debut) closeSheet();
+    if (!p || !debut || watching || !pronosOn() || p.pose === p.cle || sheet || chatOccupe() || p.votes().some((v) => v.seat === me)) return;
+    p.pose = p.cle;
+    openSheet(...feuillePronos({
+      joueurs: Array.from({ length: N }, (_, k) => assis((me + k) % N)), equipes: N / 2, sienne: teamOf(N, me),
+      voter: (x) => { closeSheet(); tap('touche'); p.voter(x); toast('C’est noté ! Réponse au premier BOUM.', 2400); },
+      passer: closeSheet,
+      jamais: () => { closeSheet(); setPronosOn(false); toast('Entendu. Ça se rallume dans la pause.', 2400); },
+    }));
+    votePro = sheet;
+  };
+  /** Le premier BOUM vient de tomber : qui l'avait dit ? (seulement si un joueur a voté, les robots ne font pas la fête seuls) */
+  const annoncerPremier = (prev: GameState, next: GameState) => {
+    const p = src.pronos, s = p ? premierBoum(prev, next) : null, votes = p?.votes() ?? [];
+    if (s === null || !votes.some((v) => !v.bot) || next.phase === 'over') return;
+    toastBox.replaceChildren();
+    const el = annoncePremier(assis(s), votes.filter((v) => v.b === s).map((v) => assis(v.seat)));
+    (fold ? stageTop : stage).append(el);
+    setTimeout(() => el.remove(), 3400);
+  };
+  /** À la fin : qui avait vu juste. Null si aucun joueur n'a voté. */
+  const verdictDe = (st: GameState) => {
+    const p = src.pronos, votes = p?.votes() ?? [];
+    return p && votes.some((v) => !v.bot) ? { premier: p.premier(), v: verdicts(votes, p.premier(), st.winner) } : null;
+  };
+  const ouvrirVerdict = (st: GameState) => {
+    const r = verdictDe(st);
+    if (!r) return;
+    openSheet(...feuilleVerdict({ verdicts: r.v, qui: assis, premier: r.premier, boums: st.stats.captures.some((c) => c > 0), gagnants: st.winner, fermer: closeSheet }));
+    sheet!.classList.add('sheet-wrap--verdict');
+  };
+  const pronosRow = () => {
+    const sw = h('input', { type: 'checkbox', class: 'switch', role: 'switch', checked: pronosOn(), 'aria-label': 'Pronostics' }) as HTMLInputElement;
+    sw.addEventListener('change', () => setPronosOn(sw.checked));
+    return h('label', { class: 'push-row' },
+      h('div', { style: { flex: 1, display: 'flex', flexDirection: 'column', gap: 2 } }, h('b', null, 'Pronostics'), h('span', { class: 'push-row__text' }, 'Deux questions secrètes au début de chaque partie.')), sw);
   };
   const boumRow = () => {
     const sw = h('input', { type: 'checkbox', class: 'switch', role: 'switch', checked: boumPref(), 'aria-label': 'Planche BOUM' }) as HTMLInputElement;
@@ -4085,6 +4204,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void; onRebuild?:
       })),
     // La planche BOUM : une page de BD à chaque bille renvoyée (on peut préférer rester sur le plateau).
     watching ? h('span') : boumRow(),
+    watching || !src.pronos ? h('span') : pronosRow(),
     !watching && reliefAvailable() ? reliefRow() : h('span'),
     src.local ? button('Recommencer la donne', 'white', () => { closeSheet(); src.restartDeal(); }, { size: 'md', block: true }) : h('span'),
     !src.local && !watching ? button('Afficher le plateau sur une tablette', 'white', () => { closeSheet(); openTableSheet(src.code); }, { size: 'md', block: true }) : h('span'),
@@ -4215,6 +4335,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void; onRebuild?:
         watching ? null : h('div', { class: 'pv__duo' },
           highlights.length ? h('button', { class: 'pv__btn', type: 'button', onclick: () => replayHighlights(st, won) }, 'Les moments forts') : null,
           shareBtn),
+        verdictDe(st) ? h('button', { class: 'pv__btn pv__verdict', type: 'button', onclick: () => ouvrirVerdict(st) }, 'Le verdict des pronostics') : null,
         modeBtn(),
         rematch,
         watching ? null : h('button', { class: 'pv__retour', type: 'button', onclick: () => { closeVictory(); o.onQuit(); } }, 'Retour à la une')));
@@ -4246,6 +4367,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void; onRebuild?:
     const p = plancheOf(st, won);
     // Pliant (sauf à clapet, qui garde l'écran du téléphone) : la fin de partie en double page.
     if (fold && fold !== 'flip') return showVictorySpread(st, won, p);
+    const pronostic = verdictDe(st);
     const shareBtn = h('button', { class: 'btn btn--white btn--md victory__share', type: 'button', 'aria-label': 'Partager la planche', onclick: () => shareEnd(p, shareBtn) },
       icon(ICONS.share, 22, 2.8), 'Partager') as HTMLButtonElement;
     // Le fond (couleur, rayons, confettis) couvre tout l'écran, encoche et bas compris ;
@@ -4257,6 +4379,9 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void; onRebuild?:
           p.won && !calm() ? film('coupe', 86, { ms: 2600, boucle: true, style: { position: 'relative' } }) : null,
           ...p.duo.map((a) => avatar(a.char, a.color, 58, a.humeur)))),
       plancheEl(p),
+      // (À côté de la planche, pas autour : calerFin rapetisse la planche quand la hauteur manque.)
+      pronostic ? h('div', { class: 'victory__sous' },
+        h('button', { class: 'victory__pronos', type: 'button', onclick: () => ouvrirVerdict(st) }, h('i', { 'aria-hidden': 'true' }, '?'), h('span', null, etiquettePronos(pronostic.v, assis)))) : null,
       h('div', { class: 'victory__vide' }),
       h('div', { class: 'victory__actions' },
         watching ? button('Fermer', 'white', closeVictory, { size: 'md', block: true })
@@ -4300,12 +4425,14 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void; onRebuild?:
   };
 
   // Accès de test automatisé (?debug) : réafficher la partie après avoir modifié son état à la main.
-  if (new URLSearchParams(location.search).has('debug')) Object.assign(window, { __tocSync: () => { view = src.state; poserPivot(view); syncPawns(view); syncTension(view); render(); } });
+  if (new URLSearchParams(location.search).has('debug')) Object.assign(window, { __tocJet: montrerJet, __tocSync: () => { view = src.state; poserPivot(view); syncPawns(view); syncTension(view); render(); } });
 
   // ---------- Démarrage ----------
   void chargerMot('boum');
   void chargerMot('victoire');
   void charger('coupe');
+  // Les réactions peuvent venir des autres à tout moment : leurs images arrivent d'avance, sans gêner la première donne.
+  if (!src.initiation) setTimeout(() => { if (!disposed) IMAGES_LANCERS.forEach((n) => void charger(n)); }, 2500);
   // Pliant refermé (il a déjà montré la double page) : on rappelle qu'elle attend, le temps de le lire.
   if (!watching && closedFoldable()) {
     const tip = h('div', { class: 'g-deplie', role: 'status' }, icon('M4 5.500 12 4v16l-8-1.500z M12 4l8 1.500v13L12 20', 18, 2.6), 'Déplie-moi : la double page t’attend');
@@ -4320,6 +4447,8 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void; onRebuild?:
   render();
   requestAnimationFrame(fit);
   if (view.phase !== 'deal') src.settled();
+  // L'app se rouvre pendant le tout premier échange : les questions attendent encore une réponse.
+  setTimeout(() => { if (!disposed && !busy) proposerPronos(); }, 900);
   if (src.initiation)
     openSheet(
       billeDe(me, 'joie', 120),
@@ -4348,6 +4477,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void; onRebuild?:
       document.removeEventListener('pointerdown', closeJournalOutside, true);
       unsub();
       unsubEmote?.();
+      jets.stop();
       unsubChat?.();
       vv?.removeEventListener('resize', placeTyping);
       vv?.removeEventListener('scroll', placeTyping);

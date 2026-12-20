@@ -14,6 +14,8 @@ import {
   ref,
 } from 'firebase/database';
 import type { GameSource, RematchVote, SeatPlayer, TableMsg } from '../app/game-source';
+import { type Jet, type Lancer, lireJet, texteJet } from '../app/lancers';
+import { type Pronostics, type Vote, lireProno, premierBoum, pronoRobot } from '../app/pronos';
 import type { Look } from '../app/shop';
 import { draftProfile, saveProfile } from '../app/profile';
 import { type Room, type RoomPlayer, type RoomSnapshot, inviteLink } from '../app/room';
@@ -67,6 +69,10 @@ interface PlayerInfo {
   rematch?: number;
   /** Boutique : ce que le joueur porte (vu par toute la table) */
   look?: Look;
+  /** Son pronostic pour la partie commencée à g (heure de départ) : premier BOUM (place), équipe gagnante */
+  prono?: { g: number; b: number; w: number };
+  /** Le premier BOUM que son téléphone a vu : la partie (g), celui qui l'a fait (s), le coup (v) */
+  boum1?: { g: number; s: number; v: number };
 }
 
 interface HandNode {
@@ -88,7 +94,8 @@ interface RoomNode {
   presence: Record<string, boolean>;
   state: PublicState | null;
   turnAt: number;
-  emotes: Record<string, { t: string; at: number }>;
+  /** t : la réaction ; k et a : il lance quelque chose à quelqu'un (src/app/lancers.ts) */
+  emotes: Record<string, { t: string; at: number; k?: string; a?: number }>;
 }
 
 /** Visée d'un joueur : carte choisie, billes possibles (« s.i,s.i »), bille choisie, coup prêt (JSON, pour l'aperçu). */
@@ -857,9 +864,9 @@ export class RoomSession implements Room {
     await push(node('rooms', this.code, 'players', this.uid, 'msgs'), { t: t.slice(0, 140), at: serverTimestamp() });
   }
 
-  async emote(t: string) {
+  async emote(t: string, jet: Jet) {
     if (this.mySeat < 0) return;
-    await set(node('rooms', this.code, 'emotes', this.mySeat), { t, at: serverTimestamp() });
+    await set(node('rooms', this.code, 'emotes', this.mySeat), { t, at: serverTimestamp(), ...jet });
   }
 
   // ---------- Meneur : distribution, robots, joueurs absents ----------
@@ -968,7 +975,7 @@ export class OnlineGame implements GameSource {
   }
   state: GameState;
   private subs = new Set<(prev: GameState, reset: boolean) => void>();
-  private emoteSubs = new Set<(seat: number, t: string) => void>();
+  private emoteSubs = new Set<(seat: number, t: string, jet: Jet | null) => void>();
   private seenEmote: Record<string, number> = {};
   private chatSubs = new Set<(lines: TableMsg[], fresh: TableMsg[]) => void>();
   private seenChat = 0;
@@ -1036,7 +1043,7 @@ export class OnlineGame implements GameSource {
     if (r) for (const [k, e] of Object.entries(r.emotes)) {
       if (e.at > (this.seenEmote[k] ?? 0)) {
         this.seenEmote[k] = e.at;
-        if (Number(k) !== this.s.mySeat) this.emoteSubs.forEach((cb) => cb(Number(k), e.t));
+        if (Number(k) !== this.s.mySeat) this.emoteSubs.forEach((cb) => cb(Number(k), e.t, lireJet(e, Number(k), this.state.n)));
       }
     }
     const lines = this.chatLines, key = lines.map((m) => m.id).join();
@@ -1057,6 +1064,7 @@ export class OnlineGame implements GameSource {
     }
     this.idle = false;
     this.state = next;
+    this.noterBoum(prev, next);
     // Un coup refusé par le serveur (quelqu'un a joué avant) ramène en arrière : on se recale, sans rejouer d'animation.
     const reset = (prev.phase === 'over' && next.phase !== 'over') || next.v < prev.v;
     // Fin de partie : XP, jetons et points de classement (une fois par partie).
@@ -1082,7 +1090,7 @@ export class OnlineGame implements GameSource {
     this.subs.add(cb);
     return () => this.subs.delete(cb);
   }
-  onEmote(cb: (seat: number, t: string) => void) {
+  onEmote(cb: (seat: number, t: string, jet: Jet | null) => void) {
     this.emoteSubs.add(cb);
     return () => this.emoteSubs.delete(cb);
   }
@@ -1113,8 +1121,41 @@ export class OnlineGame implements GameSource {
     });
     attempt(4).catch(() => toast('La carte n’a pas pu être donnée. Réessaie.', 2600));
   }
-  emote(t: string) {
-    this.s.emote(t).catch(() => undefined);
+  jeter(k: Lancer, a: number) {
+    this.s.emote(texteJet(k, this.players[a].name), { k, a }).catch(() => undefined);
+  }
+
+  // ---------- Pronostics ----------
+  // Tout est dans les fiches des joueurs de la salle : chaque téléphone y range son vote, et le premier BOUM qu'il a vu.
+  private get fiches() {
+    const r = this.s.room;
+    return (r?.seats ?? []).map((u, seat) => ({ seat, u, p: u && u !== BOT ? r!.players[u] : undefined }));
+  }
+  readonly pronos: Pronostics = (() => {
+    const jeu = this, g = () => jeu.state.startedAt;
+    return {
+      pose: '',
+      get cle() { return String(g()); },
+      votes: () => jeu.fiches.flatMap<Vote>(({ seat, u, p }) => {
+        if (u === BOT) return [{ seat, bot: true, ...pronoRobot(String(g()), seat, jeu.state.n) }];
+        const v = p?.prono?.g === g() ? lireProno(p.prono, jeu.state.n) : null;
+        return v ? [{ seat, bot: false, ...v }] : [];
+      }),
+      voter: (p) => {
+        if (jeu.mySeat < 0) return;
+        set(node('rooms', jeu.s.code, 'players', jeu.s.uid, 'prono'), { g: g(), b: p.b, w: p.w }).catch(() => toast('Ton pronostic n’est pas passé.', 2400));
+      },
+      // Plusieurs téléphones l'ont noté : le coup le plus ancien fait foi (celui d'un téléphone qui en a sauté vient après).
+      premier: () => {
+        const vus = jeu.fiches.flatMap(({ p }) => (p?.boum1 && p.boum1.g === g() && Number.isInteger(p.boum1.s) && p.boum1.s >= 0 && p.boum1.s < jeu.state.n ? [p.boum1] : []));
+        return vus.length ? vus.reduce((a, b) => (b.v < a.v ? b : a)).s : null;
+      },
+    };
+  })();
+  private noterBoum(prev: GameState, next: GameState) {
+    if (this.mySeat < 0 || next.startedAt !== prev.startedAt) return;
+    const s = premierBoum(prev, next);
+    if (s !== null) set(node('rooms', this.code, 'players', this.s.uid, 'boum1'), { g: next.startedAt, s, v: next.v }).catch(() => undefined);
   }
   chat(t: string) {
     this.s.say(t).catch(() => toast('Message non envoyé. Réessaie.', 2400));

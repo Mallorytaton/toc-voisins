@@ -13,18 +13,19 @@ export async function joueur(browser: Browser, f: FauxFirebase, baseURL: string,
   const page = await ctx.newPage();
   const erreurs: string[] = [];
   page.on('pageerror', (e) => erreurs.push(String(e)));
-  await page.addInitScript((p) => { localStorage.setItem('toc.profile', JSON.stringify(p)); localStorage.setItem('toc.install.later', String(Date.now())); localStorage.setItem('toc.boum', 'non'); localStorage.setItem('toc.rebonds', 'cape,barrage,double,mains,pickpocket,sosie,evasion,boomerang,quart,arriere,treve'); },
+  await page.addInitScript((p) => { localStorage.setItem('toc.profile', JSON.stringify(p)); localStorage.setItem('toc.install.later', String(Date.now())); localStorage.setItem('toc.boum', 'non'); localStorage.setItem('toc.pronos', 'non'); localStorage.setItem('toc.rebonds', 'cape,barrage,double,mains,pickpocket,sosie,evasion,boomerang,quart,arriere,treve'); },
     { nick, char, color, level: 1, xp: 0, tokens: 0, friendCode: `${nick.toUpperCase()}#1234` });
   return { ctx, page, erreurs };
 }
 
 /**
  * Deux amis et deux robots, jusqu'à l'échange des cartes. Partenaires d'habitude ; `adverses` : l'ami s'assoit à la place 1, en face
- * de l'autre équipe. `rebonds` : l'hôte allume la variante Rebondissements.
+ * de l'autre équipe. `rebonds` : l'hôte allume la variante Rebondissements. `pronos` : les questions du début de partie sont posées.
  */
-export async function table(browser: Browser, baseURL: string, o: { adverses?: boolean; rebonds?: boolean } = {}) {
+export async function table(browser: Browser, baseURL: string, o: { adverses?: boolean; rebonds?: boolean; pronos?: boolean } = {}) {
   const f = new FauxFirebase();
   const hote = await joueur(browser, f, baseURL, 'Fredo', 'tuque', 'coral'), ami = await joueur(browser, f, baseURL, 'Zoe', 'h1-42322b80580505', 'yellow');
+  if (o.pronos) for (const { page } of [hote, ami]) await page.addInitScript(() => localStorage.removeItem('toc.pronos'));
   await hote.page.goto('./?debug#/salle/nouvelle?n=4');
   await hote.page.waitForURL(/#\/salle\/\d{4}$/, { timeout: 20_000 });
   const code = hote.page.url().match(/(\d{4})$/)![1];

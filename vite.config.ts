@@ -35,7 +35,7 @@ export default defineConfig({
         // Hors ligne, il faut de quoi jouer : le plateau, les billes, l'explosion et les cartes Rebondissement. Le reste des rendus (avatars, billes du
         // kiosque, vue de dessus…) est gardé dès sa première utilisation ; sans lui, le dessin d'origine prend le relais.
         // Changer le numéro du cache quand ces images changent, sinon les téléphones gardent les anciennes.
-        globPatterns: ['**/*.{js,css,html,svg,png,webmanifest}', 'rendus/{plateau?-assis,bille-lumiere,motif-classique,poussiere,etoile,confetti,explosion,ecrase-*,mot-boum-*,rebond-*,logo}.webp'],
+        globPatterns: ['**/*.{js,css,html,svg,png,webmanifest}', 'rendus/{plateau?-assis,bille-lumiere,motif-classique,poussiere,etoile,confetti,explosion,ecrase-*,mot-boum-*,rebond-*,lancer-*,logo}.webp'],
         runtimeCaching: [{ urlPattern: /\/rendus\/.+\.webp$/, handler: 'CacheFirst', options: { cacheName: 'rendus-1', expiration: { maxEntries: 160 } } }],
         navigateFallback: 'index.html', importScripts: ['push-sw.js'],
       },

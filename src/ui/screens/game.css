@@ -351,15 +351,8 @@ html.in-game, html.in-game body { overflow: hidden; height: 100%; min-height: 0;
   position: absolute; left: 12px; z-index: 35; padding: 12px; border: 3px solid var(--ink); border-radius: 18px; background: #fff; color: var(--ink);
   box-shadow: 4px 5px 0 var(--ink); animation: tocIn .22s ease-out both;
 }
-.pop--emotes { bottom: 336px; width: 276px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.pop--emotes > button {
-  height: 44px; border: 2.5px solid var(--ink); border-radius: 14px; background: #fff; color: var(--ink);
-  font: 800 13.5px/1 var(--text); cursor: pointer; box-shadow: 0 3px 0 var(--ink);
-}
-.pop--emotes > button:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--ink); background: var(--jaune); }
-/* Émojis seuls : plus grands ; une émote seule sur sa ligne (nombre impair) prend toute la largeur */
-.pop--emotes > .pop__emoji { font-size: 22px; }
-.pop--emotes > button:last-child:nth-child(odd) { grid-column: 1 / -1; }
+/* (son contenu : src/ui/board/lancers.css) */
+.pop--emotes { bottom: 336px; }
 .pop--choice { left: auto; right: 12px; bottom: 336px; display: flex; flex-direction: column; gap: 10px; max-width: 369px; }
 .pop__title { font: 900 12px var(--text); letter-spacing: .08em; text-transform: uppercase; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }

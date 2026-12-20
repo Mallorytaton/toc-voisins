@@ -129,4 +129,3 @@ export const TEAM_NAMES = ['Soleil', 'Myrtilles', 'Framboises'];
 export const TEAM_BG = ['#ffcf1f', '#3b5bff', '#ff8fc4'];
 export const TEAM_INK = ['#16131f', '#ffffff', '#16131f'];
 
-export const EMOTES =['Allez, vas-y !', 'Oh là là !', 'Bien joué !', 'Aïe…', 'Mais non !', 'GG l’équipe', '🖕🏻', '❤️'];

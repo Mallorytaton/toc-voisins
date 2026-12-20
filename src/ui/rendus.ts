@@ -1,11 +1,12 @@
 // Les images rendues par Blender (public/rendus, fabriquées par les scripts de blender/) : chargement, planches animées,
 // billes en volume et grands mots. Tant qu'une image n'est pas là (ou si elle manque), le dessin d'origine reste affiché.
 import { h } from './dom';
+import { FEUILLES_LANCERS } from './lancers-data';
 import { FEUILLES_REBOND } from './rebond-data';
 import { FEUILLES as DU_JEU, MOTS } from './rendus-data';
 
-/** Toutes les planches animées : celles du jeu, et celles des cartes Rebondissement. */
-export const FEUILLES = { ...DU_JEU, ...FEUILLES_REBOND };
+/** Toutes les planches animées : celles du jeu, des cartes Rebondissement, et de ce que les billes se lancent. */
+export const FEUILLES = { ...DU_JEU, ...FEUILLES_REBOND, ...FEUILLES_LANCERS };
 export type Feuille = keyof typeof FEUILLES;
 /** La hauteur du logo (rendus/logo.webp) pour une largeur de 1. */
 export const LOGO_RATIO = 744 / 1004;

@@ -1,0 +1,58 @@
+/* Les pronostics (src/ui/pronos.ts) : la feuille de vote, l'annonce au premier BOUM, le verdict de fin. */
+.prono__q { display: flex; flex-direction: column; gap: 8px; }
+.prono__q ~ .btn:disabled { opacity: .4; }
+.prono__q > b { font: 900 14px/1.2 var(--text); }
+.prono__choix { display: grid; grid-template-columns: repeat(var(--n, 4), minmax(0, 1fr)); gap: 8px; }
+.prono__qui, .prono__eq {
+  position: relative; min-width: 0; padding: 9px 4px 8px; border: 3px solid var(--ink); border-radius: 16px; background: #fff; color: var(--ink); box-shadow: 0 4px 0 var(--ink);
+  display: flex; flex-direction: column; align-items: center; gap: 6px; font: 900 12.5px/1.1 var(--text); cursor: pointer; transition: translate .12s;
+}
+.prono__qui > span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prono__eq { font: 400 23px/1 var(--fx); letter-spacing: .03em; }
+.prono__choix[style*='--n: 3'] > .prono__eq, .prono__choix[style*='--n:3'] > .prono__eq { font-size: 18px; }
+.prono__duo { display: flex; }
+.prono__duo > * + * { margin-left: -7px; }
+.prono__qui[aria-checked='true'] { background: var(--jaune); translate: 0 3px; box-shadow: 0 1px 0 var(--ink); }
+.prono__eq[aria-checked='true'] { background: var(--eq); color: var(--eqi); translate: 0 3px; box-shadow: 0 1px 0 var(--ink); }
+.prono__choix > [aria-checked='true']::after { content: '✓'; position: absolute; right: -7px; top: -9px; width: 24px; height: 24px; border: 3px solid var(--ink); border-radius: 50%; background: var(--turq); color: #fff; font: 900 14px/19px var(--text); text-align: center; box-sizing: border-box; }
+
+/* Sous le plateau, à la place de la consigne : elle ne couvre ni les trous, ni la main */
+.g-prono {
+  position: absolute; z-index: 36; left: 14px; right: 14px; top: 384px; width: fit-content; margin: 0 auto; box-sizing: border-box; padding: 7px 16px 7px 9px; border: 3px solid var(--ink); border-radius: 18px; background: #fff; color: var(--ink);
+  box-shadow: 4px 5px 0 var(--ink); display: flex; align-items: center; gap: 10px; pointer-events: none; animation: tocProno .34s cubic-bezier(.3, 1.5, .5, 1) both;
+}
+@keyframes tocProno { from { transform: translateY(12px) scale(.9); opacity: 0; } }
+.g-prono__tetes { display: flex; flex: none; }
+.g-prono__tetes > * + * { margin-left: -9px; }
+.g-prono__t { min-width: 0; display: flex; flex-direction: column; gap: 3px; font: 700 13px/1.2 var(--text); }
+.g-prono__t > b { font: 400 21px/1 var(--fx); letter-spacing: .03em; color: var(--rouge-txt); }
+.game--pli .g-prono { scale: calc(var(--u, 1) * 1.06); transform-origin: 50% 0; }
+
+/* Écran de fin : une étiquette accrochée au bas de la planche (à cheval : elle ne prend que la hauteur qui dépasse) */
+.victory__sous { position: relative; z-index: 5; align-self: stretch; flex: none; height: 22px; margin-top: -9px; }
+.victory__pronos {
+  position: absolute; left: 6px; top: -7px; max-width: 250px; height: 36px; padding: 0 13px 0 7px; border: 3px solid var(--ink); border-radius: 12px; background: var(--violet, #9b6bff); color: #fff; box-shadow: 3px 4px 0 var(--ink);
+  display: flex; align-items: center; gap: 7px; font: 900 12.5px/1 var(--text); rotate: -2deg; cursor: pointer; animation: tocLettre .5s 1.9s cubic-bezier(.3, .9, .4, 1) both;
+}
+.victory__pronos > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.victory__pronos > i { flex: none; width: 22px; height: 22px; border-radius: 7px; background: #fff; color: var(--ink); font: 400 17px/24px var(--fx); text-align: center; }
+/* Double page : un bouton parmi les autres, jamais écrasé */
+.pv__btn.pv__verdict { flex: none; }
+/* Le verdict passe devant l'écran de fin */
+.sheet-wrap.sheet-wrap--verdict { z-index: 3001; text-align: left; }
+.verdict__vrai { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.verdict__vrai > span { min-width: 0; padding: 9px 12px 8px; border: 3px solid var(--ink); border-radius: 14px; background: var(--jaune); font: 900 10.5px/1.2 var(--text); letter-spacing: .06em; text-transform: uppercase; display: flex; flex-direction: column; gap: 4px; }
+.verdict__vrai b { font: 400 25px/1 var(--fx); letter-spacing: .02em; text-transform: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.verdict__l { display: flex; flex-direction: column; gap: 8px; }
+.verdict__j { display: flex; align-items: center; gap: 12px; padding: 7px 12px 7px 9px; border: 3px solid var(--ink); border-radius: 16px; background: #fff; }
+.verdict__j--moi { background: #fff3c4; }
+.verdict__j > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.verdict__j > div > b { font: 900 15px/1 var(--text); }
+.verdict__puces { display: flex; flex-wrap: wrap; gap: 6px; }
+.verdict__puce { min-width: 0; max-width: 100%; padding: 3px 9px 3px 4px; border: 2px solid var(--ink); border-radius: 999px; background: #eee9f7; display: flex; align-items: center; gap: 5px; font: 800 12px/1.2 var(--text); }
+.verdict__puce:not(.verdict__puce--ok, .verdict__puce--non) { padding-left: 9px; }
+.verdict__puce > i { flex: none; width: 17px; height: 17px; border-radius: 50%; background: var(--ink); color: #fff; font: 900 11px/17px var(--text); text-align: center; }
+.verdict__puce--ok { background: #c9f5e6; }
+.verdict__puce--ok > i { background: #0c8f76; }
+.verdict__puce--non { color: var(--ink-2); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

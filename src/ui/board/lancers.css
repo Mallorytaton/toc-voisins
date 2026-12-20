@@ -1,0 +1,73 @@
+/* Les réactions que les billes se lancent (src/ui/board/lancers.ts). Au-dessus du plateau, des persos et de ta bille (40), sous la page BOUM (44, arrivée après), les feuilles (45) et le chat ouvert (46). */
+.jet, .jet-ombre, .jet-mot, .jet-petit, .jet-etoile, .jet-image, .jet-flocon, .jet-goutte, .jet-petale, .jet-eclat, .jet-onde, .jet-eclair { position: absolute; left: 0; top: 0; pointer-events: none; }
+.jet { z-index: 42; width: 0; height: 0; }
+.jet > .film { position: absolute; }
+.jet--main > canvas { display: block; width: 100%; height: 100%; }
+.jet-image { z-index: 42; background-repeat: no-repeat; }
+.jet-nuage { z-index: 43; }
+.jet-ombre { z-index: 37; width: 30px; height: 12px; margin: -6px 0 0 -15px; border-radius: 50%; background: var(--ink); opacity: 0; }
+.jet-ombre--large { width: 52px; height: 18px; margin: -9px 0 0 -26px; }
+.jet-mot { z-index: 44; font: 400 29px/1 var(--fx); letter-spacing: .03em; white-space: nowrap; text-shadow: var(--stroke-2), 3px 4px 0 var(--ink); }
+/* Les petits morceaux d'une gerbe */
+.jet-petit, .jet-flocon, .jet-goutte, .jet-petale, .jet-eclat { z-index: 42; }
+.jet-flocon { border: 2px solid var(--ink); border-radius: 50%; background: #f2fbff; box-sizing: border-box; }
+.jet-goutte { border: 2px solid var(--ink); border-radius: 50% 50% 50% 6%; background: #4db8ff; box-sizing: border-box; }
+.jet-petale { border: 2px solid var(--ink); border-radius: 60% 10% 60% 10%; box-sizing: border-box; }
+.jet-eclat { background: var(--jaune); clip-path: polygon(50% 0, 62% 36%, 100% 40%, 70% 62%, 80% 100%, 50% 78%, 20% 100%, 30% 62%, 0 40%, 38% 36%); }
+.jet-onde { z-index: 41; width: 76px; height: 76px; margin: -38px 0 0 -38px; border: 5px solid #fff; border-radius: 50%; box-sizing: border-box; }
+.jet-etoile { z-index: 41; width: 150px; height: 150px; margin: -75px 0 0 -75px; }
+.jet-etoile > i { position: absolute; inset: 0; background: var(--jaune); }
+.jet-etoile > i:first-child { inset: -5px; background: var(--ink); }
+/* L'éclair : le trait d'encre, puis sa couleur */
+.jet-eclair { --eclair: polygon(54% 0, 4% 56%, 42% 56%, 22% 100%, 98% 38%, 56% 38%, 84% 0); z-index: 42; transform-origin: 50% 0; background: var(--ink); clip-path: var(--eclair); }
+.jet-eclair > i { position: absolute; inset: 6% 12%; background: #ffe95c; clip-path: var(--eclair); }
+/* Ce qui reste sur le visage suit le perso quand le plateau bascule */
+.jet-tache { position: absolute; z-index: 6; pointer-events: none; }
+.jet-tache > .film { position: absolute; left: 0; top: 0; }
+/* En petit, sur les boutons */
+.jet-vignette { position: relative; display: block; flex: none; width: 40px; height: 40px; background-repeat: no-repeat; background-position: 0 0; }
+.jet-vignette--main, .jet-vignette--enclume, .jet-vignette--orage { background-position: center; }
+.jet-vignette--orage::after { content: ''; position: absolute; left: 50%; bottom: -6%; width: 34%; height: 46%; translate: -50% 0; background: #ffd400; clip-path: polygon(54% 0, 4% 56%, 42% 56%, 22% 100%, 98% 38%, 56% 38%, 84% 0); }
+
+/* ---- La fenêtre des réactions : quatre gentillesses en jaune, huit farces ---- */
+.pop.pop--emotes { display: block; width: 344px; box-sizing: border-box; padding: 11px; }
+.pop.pop--emotes[hidden] { display: none; }
+.pop__lancers { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.pop__lancers > button {
+  min-width: 0; height: 66px; padding: 4px 2px 6px; border: 2.5px solid var(--ink); border-radius: 14px; background: #fff; color: var(--ink); box-shadow: 0 3px 0 var(--ink);
+  display: flex; flex-direction: column; align-items: center; justify-content: space-between; font: 900 11.5px/1 var(--text); white-space: nowrap; cursor: pointer;
+}
+.pop__lancers > .pop__gentil { background: var(--jaune); }
+.pop__lancers > button:active, .pop__qui > button:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--ink); }
+.pop__cibles { display: none; }
+.pop--cibles > .pop__lancers { display: none !important; }
+.pop--cibles > .pop__cibles { display: flex; flex-direction: column; gap: 10px; }
+.pop__cibles-tete { display: flex; align-items: center; gap: 8px; }
+.pop__cibles-tete > button { flex: none; width: 36px; height: 36px; border: 2.5px solid var(--ink); border-radius: 50%; background: #fff; color: var(--ink); font: 900 18px/1 var(--text); cursor: pointer; }
+.pop__cibles-tete > .jet-vignette { width: 32px; height: 32px; }
+.pop__qui { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.pop__qui > button { min-width: 0; padding: 8px 4px 7px; border: 2.5px solid var(--ink); border-radius: 14px; background: #fff; color: var(--ink); box-shadow: 0 3px 0 var(--ink); display: flex; flex-direction: column; align-items: center; gap: 6px; font: 900 12px/1 var(--text); cursor: pointer; }
+.pop__qui > button > span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---- Réagir depuis la page BOUM, ou d'un toucher sur un pliant ---- */
+.g-boum__react > .react-jet, .pb__react > .react-jet { flex: none; width: 62px; display: grid; place-items: center; padding: 0; }
+.react-jet--gentil { background: var(--jaune) !important; }
+.react-jet > .jet-vignette { width: 33px; height: 33px; }
+.pli__puce--jet { width: 50px; padding: 0 !important; display: grid; place-items: center; }
+.pli__puce--jet > .jet-vignette { width: 33px; height: 33px; }
+/* Ouverte, elle passe devant les cartes (clapet) */
+.game--reagit .pli__bavards { z-index: 9; }
+/* Pliants : la fenêtre s'accroche à droite, au-dessus du bouton rond */
+.pli__puces > .pop.pop--emotes, .pli[data-tenue='tent'] .pli__boite > .pop.pop--emotes { width: min(330px, calc(100cqw - 24px)); }
+/* Pendant qu'on écrit (grand ouvert, clapet), les réactions défilent sur une ligne au-dessus du champ */
+.game--plume .pli[data-tenue='open'] .pli__puces > .pop.pop--emotes, .game--plume .pli[data-tenue='flip'] .pli__puces > .pop.pop--emotes { display: flex; width: auto; padding: 0 2px 4px; }
+.game--plume .pli[data-tenue='open'] .pli__puces > .pop.pop--emotes[hidden], .game--plume .pli[data-tenue='flip'] .pli__puces > .pop.pop--emotes[hidden] { display: none; }
+.game--plume .pli[data-tenue='open'] .pop__lancers, .game--plume .pli[data-tenue='flip'] .pop__lancers { display: flex; }
+.game--plume .pli[data-tenue='open'] .pop__lancers > button, .game--plume .pli[data-tenue='flip'] .pop__lancers > button { flex: none; width: 52px; height: 46px; justify-content: center; }
+.game--plume .pli[data-tenue='open'] .pop__lancers > button > span, .game--plume .pli[data-tenue='flip'] .pop__lancers > button > span,
+.game--plume .pli[data-tenue='open'] .pop__cibles-tete > .pop__title, .game--plume .pli[data-tenue='flip'] .pop__cibles-tete > .pop__title { display: none; }
+.game--plume .pli[data-tenue='open'] .pop__lancers > button > i, .game--plume .pli[data-tenue='flip'] .pop__lancers > button > i { width: 34px; height: 34px; }
+.game--plume .pli[data-tenue='open'] .pop--cibles > .pop__cibles, .game--plume .pli[data-tenue='flip'] .pop--cibles > .pop__cibles { flex-direction: row; align-items: center; }
+.game--plume .pli[data-tenue='open'] .pop__qui, .game--plume .pli[data-tenue='flip'] .pop__qui { display: flex; }
+.game--plume .pli[data-tenue='open'] .pop__qui > button, .game--plume .pli[data-tenue='flip'] .pop__qui > button { flex: none; height: 46px; padding: 0 11px 0 5px; flex-direction: row; }
+.game--plume .pli[data-tenue='open'] .pop__qui .avatar, .game--plume .pli[data-tenue='flip'] .pop__qui .avatar { scale: .76; margin: -8px; }

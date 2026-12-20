@@ -23,12 +23,14 @@ await page.routeWebSocket(/(firebasedatabase\.app|firebaseio\.com)/, (ws) => ws.
 // Le réseau est coupé pendant la partie : les rendus de Blender viennent du disque (dans l'app installée, du précache).
 if (!process.env.TOC_SANS_RENDUS) await page.route('**/rendus/**', (r) => r.fulfill({ path: join('public', 'rendus', new URL(r.request().url()).pathname.split('/rendus/')[1]), contentType: 'image/webp' }));
 await page.route('**/plateaux/**', (r) => r.fulfill({ path: join('public', 'plateaux', new URL(r.request().url()).pathname.split('/plateaux/')[1]), contentType: 'image/jpeg' }));
-await page.addInitScript(({ look, vue, rebond }) => {
+await page.addInitScript(({ look, vue, rebond, pronos }) => {
   localStorage.setItem('toc.profile', JSON.stringify({ nick: 'Frédo', char: 'tuque', color: 'coral', level: 14, xp: 13680, tokens: 2450, friendCode: 'FREDO#2741', look, owned: ['peint', 'galaxie', 'lave', 'or'] }));
   if (vue) localStorage.setItem('toc.vue', vue);
   // Les cartes Rebondissement déjà vues (la première fois, on les laisse lire plus longtemps), et pas de page BOUM devant elles.
   if (rebond) { localStorage.setItem('toc.rebonds', 'cape,barrage,double,mains,pickpocket,sosie,evasion,boomerang,quart,arriere,treve'); localStorage.setItem('toc.boum', 'non'); }
-}, { rebond: quoi.startsWith('rb-'), look: process.env.TOC_LOOK ? JSON.parse(process.env.TOC_LOOK) : {}, vue: process.env.TOC_VUE ?? '' });
+  // Les questions du début de partie ne se filment que dans leur scène.
+  localStorage.setItem('toc.pronos', pronos ? 'oui' : 'non');
+}, { pronos: quoi === 'lancers', rebond: quoi.startsWith('rb-'), look: process.env.TOC_LOOK ? JSON.parse(process.env.TOC_LOOK) : {}, vue: process.env.TOC_VUE ?? '' });
 const base = process.env.TOC_URL ?? 'http://localhost:5180/toc-voisins/';
 // L'atelier et le kiosque se filment hors partie, avec les données de démonstration (elles ne synchronisent rien).
 const HORS_PARTIE = ['atelier', 'kiosque'].includes(quoi);
@@ -77,7 +79,7 @@ const tourner = async () => {
       }
       debuts.premier = true;
       // La bille ne passe la tête qu'un instant (sa fin se perd parfois, l'image étant plus lente que l'horloge).
-      for (const e of document.querySelectorAll('.boum-peek')) { e.__ne ??= t; if (t - e.__ne > 1700) e.remove(); }
+      for (const e of document.querySelectorAll('.boum-peek')) { e.__ne ??= t; if (t - e.__ne > (window.__tete ?? 1700)) e.remove(); }
     };
     caler();
     window.__avancer = async (ms) => {
@@ -292,6 +294,42 @@ const SCENES = {
   async boum() {
     await jusquaMonTour(); await pose(['6H0', '4H0', 'JC0', 'QH0'], N === '6' ? { '0.0': 4, '1.0': 90, '2.1': 20, '3.2': 30 } : { '0.0': 4, '1.0': 58, '2.1': 20, '3.2': 30 }); await page.waitForTimeout(1200);
     await tourner(); await wait(300); await carte(0); await wait(600); await photo('choix'); await jouer(); await rafale(26, 190); if (FILM) await wait(1300);
+  },
+  /** Les pronostics, une tomate et sa réponse, un cœur, une main à taper, puis le premier BOUM et son annonce. */
+  async lancers() {
+    await lancer();
+    await page.waitForSelector('.prono__q', { timeout: 20000 });
+    await page.waitForTimeout(900);
+    // Coco répond toujours : on force le sort.
+    await page.evaluate(() => { window.__tete = 3700; Math.random = () => 0.1; });
+    await tourner();
+    const clic = (sel) => page.evaluate((x) => document.querySelector(x).click(), sel);
+    const nomme = (nom) => page.evaluate((x) => [...document.querySelectorAll('button')].find((b) => (b.getAttribute('aria-label') ?? b.textContent) === x && b.offsetParent).click(), nom);
+    const attendre = async (texte) => { for (let i = 0; i < 80 && !(await page.evaluate((x) => document.querySelector('.g-hint b')?.textContent.startsWith(x), texte)); i++) await wait(200); };
+    await wait(1100); await nomme('Toi'); await wait(600); await nomme('L’équipe Soleil'); await wait(700); await nomme('C’est voté !'); await wait(1500);
+    await clic('.hand .pcard'); await wait(600); await clic('.g-play:not([hidden])'); await attendre('À toi'); await wait(1300);
+    for (const [quoi, qui, ms] of [['Tomate', 'Coco', 6100], ['Cœur', 'Mimi', 2600], ['Tope là !', '', 2100]]) {
+      await clic('.emote-btn'); await wait(700); await nomme(quoi);
+      if (qui) { await wait(700); await nomme(qui); }
+      await wait(ms);
+    }
+    await pose(['6H0', '4H0', 'JC0', 'QH0'], { '0.0': 4, '1.0': 58, '2.1': 20, '3.2': 30 }); await wait(900);
+    await clic('.hand .pcard'); await wait(700); await clic('.g-play:not([hidden])');
+    for (let i = 0; i < 70 && !(await page.evaluate(() => !!document.querySelector('.g-prono'))); i++) await wait(200);
+    await wait(3300);
+  },
+  /** Les douze réactions : celles que tu lances, puis celles que les autres se lancent entre eux ou t'envoient. */
+  async reactions() {
+    await jusquaMonTour();
+    await page.evaluate(() => { window.__tete = 5600; Math.random = () => 0.9; });
+    await tourner(); await wait(400);
+    const clic = (sel) => page.evaluate((x) => document.querySelector(x).click(), sel);
+    const nomme = (nom) => page.evaluate((x) => [...document.querySelectorAll('button')].find((b) => (b.getAttribute('aria-label') ?? b.textContent) === x && b.offsetParent).click(), nom);
+    const jet = async (de, k, vers, ms) => { console.log(k, nb); await page.evaluate((a) => { void window.__tocJet(...a); }, [de, k, vers]); await wait(ms); };
+    for (const [quoi, qui, ms] of [['Enclume', 'Coco', 3300], ['Poulet', 'Le Boss', 2600], ['Couronne', 'Mimi', 2700]]) {
+      await clic('.emote-btn'); await wait(quoi === 'Enclume' ? 1000 : 500); await nomme(quoi); await wait(450); console.log(quoi, nb); await nomme(qui); await wait(ms);
+    }
+    for (const a of [[2, 'orage', 1, 3600], [3, 'ballon', 2, 2500], [1, 'tarte', 3, 2700], [2, 'coeur', 1, 2300], [1, 'main', 3, 2000], [3, 'tomate', 1, 2500], [1, 'reveil', 0, 3300], [3, 'neige', 0, 3000], [2, 'bouquet', 0, 3600]]) await jet(...a);
   },
   async maison() {
     await jusquaMonTour(); await pose(['5H0', '4H0', 'JC0', 'QH0'], { '0.0': 63 - (N === '6' ? -32 : 0), '1.0': 12, '2.1': 20, '3.2': 30 }); await page.waitForTimeout(1200);

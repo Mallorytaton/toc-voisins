@@ -117,8 +117,6 @@
   overflow-x: auto; overscroll-behavior: contain; scrollbar-width: none; animation: none;
 }
 .game--plume .pli[data-tenue='open'] .pop--emotes::-webkit-scrollbar, .game--plume .pli[data-tenue='flip'] .pop--emotes::-webkit-scrollbar { display: none; }
-.game--plume .pli[data-tenue='open'] .pop--emotes > button, .game--plume .pli[data-tenue='flip'] .pop--emotes > button { flex: none; height: 46px; padding: 0 13px; border-radius: 23px; box-shadow: 0 4px 0 var(--ink); font: 800 13px/1 var(--text); white-space: nowrap; }
-.game--plume .pli[data-tenue='open'] .pop--emotes > .pop__emoji, .game--plume .pli[data-tenue='flip'] .pop--emotes > .pop__emoji { font-size: 20px; }
 
 /* ---- La main, sous le pouce droit : la consigne, les cartes, « Jouer ! » ---- */
 /* La consigne tient sur une ou deux lignes : sa place est réservée, rien ne bouge quand elle change */

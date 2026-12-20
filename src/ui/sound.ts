@@ -5,7 +5,8 @@ import { h } from './dom';
 import { canHaptic, canTick, haptic, hapticsOn, setHapticsOn } from './haptics';
 
 export type Sfx = 'toc' | 'carte' | 'donne' | 'sortie' | 'maison' | 'echange' | 'elan' | 'boum' | 'roule' | 'moment' | 'tour' | 'victoire' | 'defaite'
-  | 'rebond' | 'cape' | 'roc' | 'eboule' | 'double' | 'vole' | 'miroir' | 'crac' | 'boomerang' | 'tournis' | 'clonc' | 'rembobine' | 'paix';
+  | 'rebond' | 'cape' | 'roc' | 'eboule' | 'double' | 'vole' | 'miroir' | 'crac' | 'boomerang' | 'tournis' | 'clonc' | 'rembobine' | 'paix'
+  | 'lance' | 'splatch' | 'bisou' | 'clap' | 'pouf' | 'plouf' | 'couic' | 'siffle' | 'enclume' | 'dring' | 'gronde' | 'zap' | 'tada';
 
 const SOUND_KEY = 'toc.sons';
 const MUSIC_KEY = 'toc.musique';
@@ -211,6 +212,68 @@ export function sfx(s: Sfx, n = 0) {
         bell(523.2 * semi(d), 0.06, k ? 0.7 : 0.2, { at: k * 0.17, rev: 0.5 });
       }));
       noise('highpass', 5000, 9000, 0.05, 0.5, { at: 0.17, rev: 0.4 });
+      break;
+    // ---- Ce que les billes se lancent ----
+    case 'lance': // ça part : un souffle qui monte, un petit sifflet
+      noise('bandpass', 500, 2400, 0.14, 0.3, { q: 2 });
+      tone(420, 980, 'sine', 0.06, 0.28);
+      break;
+    case 'splatch': // la tomate s'écrase : un choc mou, du jus, des gouttes
+      tone(210, 60, 'sine', 0.5, 0.16);
+      noise('lowpass', 2600, 260, 0.5, 0.24, { q: 2.2 });
+      noise('bandpass', 900, 340, 0.28, 0.2, { at: 0.05, q: 4 });
+      for (let k = 0; k < 4; k++) tone(520 - k * 60, 240, 'sine', 0.07, 0.07, { at: 0.24 + k * 0.1 + Math.random() * 0.04, rev: 0.3 });
+      break;
+    case 'bisou': // un cœur qui éclate : un baiser, puis trois clochettes
+      tone(700, 1500, 'sine', 0.16, 0.07);
+      noise('highpass', 3200, 5200, 0.1, 0.05, { at: 0.05 });
+      [0, 4, 7].forEach((d, k) => bell(880 * semi(d), 0.08, 0.5, { at: 0.1 + k * 0.08, rev: 0.6 }));
+      break;
+    case 'clap': // deux paumes : un claquement sec, et la pièce qui répond
+      noise('bandpass', 1500, 1100, 0.6, 0.07, { q: 0.7, rev: 0.6 });
+      noise('highpass', 3000, 3000, 0.32, 0.03);
+      tone(260, 120, 'triangle', 0.22, 0.08);
+      [0, 7, 12].forEach((d, k) => bell(1046 * semi(d), 0.06, 0.4, { at: 0.1 + k * 0.05, rev: 0.6 }));
+      break;
+    case 'pouf': // la boule de neige : un choc feutré, la poudre qui retombe
+      noise('lowpass', 1500, 300, 0.42, 0.16);
+      noise('highpass', 4200, 7000, 0.08, 0.4, { at: 0.04, rev: 0.3 });
+      break;
+    case 'plouf': // le ballon éclate : un claquement, la gerbe, des gouttes
+      noise('highpass', 2400, 2400, 0.4, 0.025);
+      noise('bandpass', 1800, 420, 0.42, 0.34, { at: 0.02, q: 1.1, rev: 0.4 });
+      for (let k = 0; k < 6; k++) tone(700 + Math.random() * 500, 1500, 'sine', 0.05, 0.05, { at: 0.18 + k * 0.07, rev: 0.4 });
+      break;
+    case 'couic': // le poulet en caoutchouc : il couine en s'écrasant, puis en se regonflant
+      tone(620, 1500, 'sawtooth', 0.1, 0.13);
+      tone(1500, 780, 'triangle', 0.16, 0.16, { at: 0.12 });
+      tone(700, 1250, 'triangle', 0.1, 0.12, { at: 0.36 });
+      break;
+    case 'siffle': // quelque chose tombe de très haut
+      tone(1900, 420, 'sine', 0.13, 0.62, { rev: 0.4 });
+      break;
+    case 'enclume': // le fer sonne, et le sol tremble
+      tone(120, 34, 'sine', 0.8, 0.4, { rev: 0.2 });
+      noise('highpass', 2600, 2600, 0.3, 0.03);
+      [523, 784, 1180, 1661].forEach((f, k) => tone(f, f * 0.995, 'triangle', 0.15 / (k + 1), 0.9 - k * 0.12, { rev: 0.6 }));
+      break;
+    case 'dring': // le réveil : deux cloches qui se répondent à toute vitesse
+      for (let k = 0; k < 18; k++) bell(k % 2 ? 1568 : 1318, 0.075, 0.1, { at: k * 0.078, rev: 0.25 });
+      break;
+    case 'gronde': // l'orage arrive
+      noise('lowpass', 260, 90, 0.5, 0.9, { rev: 0.6 });
+      tone(62, 40, 'sine', 0.3, 0.8);
+      break;
+    case 'zap': // la foudre
+      noise('highpass', 1800, 6000, 0.42, 0.09);
+      tone(1800, 90, 'sawtooth', 0.16, 0.16);
+      noise('lowpass', 900, 120, 0.4, 0.4, { at: 0.05, rev: 0.5 });
+      break;
+    case 'tada': // bouquet, couronne : la fanfare miniature
+      [[0, 4, 7], [5, 9, 12]].forEach((ch, k) => ch.forEach((d) => {
+        tone(392 * semi(d), 392 * semi(d), 'sawtooth', 0.045, k ? 0.5 : 0.12, { at: k * 0.14, rev: 0.5 });
+        bell(784 * semi(d), 0.05, k ? 0.6 : 0.15, { at: k * 0.14, rev: 0.6 });
+      }));
       break;
     // ---- Les cartes Rebondissement ----
     case 'rebond': // une carte surgit : un ressort qui monte, puis elle claque
