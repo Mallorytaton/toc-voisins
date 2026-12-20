@@ -47,6 +47,8 @@ interface Meta {
   slow?: boolean;
   /** Sur invitation seulement : la table n'est pas annoncée à la bande */
   prive?: boolean;
+  /** Partie commencée sur un vrai plateau : l'état public où la reprendre (JSON). Chacun choisit sa place, c'est-à-dire sa couleur. */
+  reprise?: string;
 }
 
 export interface RoomOptions {
@@ -322,6 +324,40 @@ export class RoomSession implements Room {
     throw new Error('Impossible de trouver un code libre, réessaie.');
   }
 
+  /**
+   * Ouvre une salle pour finir une partie commencée sur un vrai plateau (src/app/reprise.ts). `place` : la couleur de celui qui
+   * l'ouvre. Elle n'est pas annoncée : les joueurs sont autour de la table. Rend son code ; on y entre ensuite comme ailleurs.
+   */
+  static async ouvrirReprise(etat: GameState, variants: Variants, place: number): Promise<string> {
+    const uid = await ensureAuth(), n = etat.n as 4 | 6;
+    await purgeExpired().catch((e) => console.warn('nettoyage', e));
+    for (let essai = 0; essai < 20; essai++) {
+      const code = String(1000 + Math.floor(cryptoRng() * 9000)), metaRef = node('rooms', code, 'meta');
+      const existing = (await get(metaRef)).val() as Meta | null;
+      if (existing) {
+        if (!expired(existing, await turnAtOf(code))) continue;
+        await purge(code);
+      }
+      const meta: Meta = { host: uid, createdAt: Date.now(), n, status: 'waiting', variants, prive: true, reprise: JSON.stringify(toPublic(etat)) };
+      if (!(await runTransaction(metaRef, (cur) => (cur ? undefined : meta))).committed) continue;
+      await set(node('index', code), meta.createdAt);
+      await set(node('rooms', code, 'players', uid), me());
+      await set(node('rooms', code, 'seats', place), uid);
+      // Les mains attendent chacune à leur place : seul celui qui s'y assoit lit la sienne.
+      if (etat.phase === 'play') await update(ref(database()), new RoomSession(code, uid).handsUpdate(etat, [...Array(n).keys()]));
+      return code;
+    }
+    throw new Error('Impossible de trouver un code libre, réessaie.');
+  }
+
+  /** S'assoit à une place libre tant que la partie n'a pas commencé, en quittant la sienne (reprise d'une vraie partie : sa couleur). */
+  async choisirPlace(seat: number) {
+    const r = this.room, avant = this.mySeat;
+    if (!r || r.meta.status !== 'waiting' || r.seats[seat]) return;
+    const res = await runTransaction(node('rooms', this.code, 'seats', seat), (cur) => (cur ? undefined : this.uid));
+    if (res.committed && avant >= 0) await set(node('rooms', this.code, 'seats', avant), null);
+  }
+
   /** Rejoint une salle existante ; prend une place libre si la partie n'a pas commencé. */
   static async join(code: string): Promise<RoomSession> {
     const uid = await ensureAuth();
@@ -330,7 +366,8 @@ export class RoomSession implements Room {
     // Mise à jour (pas remplacement) : revenir dans la salle garde ses messages du chat de table.
     await update(node('rooms', code, 'players', uid), me());
     const seats = arr<string>((await get(node('rooms', code, 'seats'))).val(), meta.n, () => '');
-    if (!seats.includes(uid) && meta.status === 'waiting') {
+    // Une vraie partie qu'on finit ici : chacun touche sa couleur, on ne l'assoit pas d'office.
+    if (!seats.includes(uid) && meta.status === 'waiting' && !meta.reprise) {
       // Tournoi : chacun retrouve sa place (donc son duo) ; sinon, l'ordre d'arrivée habituel.
       const mine = Object.entries(meta.reserved ?? {}).find(([, u]) => u === uid);
       // Équipes fixes du tournoi : chaque membre a sa place ; un non-membre entre sans place (il ne prend celle de personne).
@@ -496,6 +533,7 @@ export class RoomSession implements Room {
       variants: r.meta.variants,
       slow: !!r.meta.slow,
       prive: !!r.meta.prive,
+      reprise: !!r.meta.reprise,
       createdAt: r.meta.createdAt,
       league: r.meta.league,
       reserved: r.meta.reserved ? Array.from({ length: r.meta.n }, (_, k) => r.meta.reserved?.[k] ?? '') : undefined,
@@ -711,17 +749,18 @@ export class RoomSession implements Room {
   private async startGame() {
     const r = this.room;
     if (!r || r.meta.status !== 'countdown') return;
-    const fresh = newGame(r.meta.n, r.meta.variants, r.meta.n - 1);
+    // Une vraie partie qu'on finit ici : les billes, le tour et les mains sont déjà posés.
+    const reprise = r.meta.reprise ? toFull(normalizePublic(JSON.parse(r.meta.reprise)), -1, []) : null;
+    const fresh = reprise ? { ...reprise, variants: { ...r.meta.variants, rebondissements: false } } : newGame(r.meta.n, r.meta.variants, r.meta.n - 1);
     fresh.v = (r.state?.v ?? -1) + 1;
     fresh.startedAt = Date.now();
-    const dealt = deal(fresh, cryptoRng);
+    const enCours = fresh.phase === 'play', dealt = enCours ? fresh : deal(fresh, cryptoRng);
     this.repondu = -1;
     await update(ref(database()), {
       [`v2/rooms/${this.code}/meta/status`]: 'playing',
       [`v2/rooms/${this.code}/state`]: toPublic(dealt),
       [`v2/rooms/${this.code}/turnAt`]: serverTimestamp(),
-      [`v2/decks/${this.code}`]: this.paquetDe(dealt),
-      ...this.handsUpdate(dealt, [...Array(r.meta.n).keys()]),
+      ...(enCours ? {} : { [`v2/decks/${this.code}`]: this.paquetDe(dealt), ...this.handsUpdate(dealt, [...Array(r.meta.n).keys()]) }),
     });
   }
 

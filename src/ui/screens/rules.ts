@@ -39,7 +39,7 @@ export function modePicker(get: () => Variants, set: (v: Variants) => void, edit
  * « On joue comment ? » : le mode, puis les règles maison. editable = false : simple lecture (les invités).
  * who : qui choisit, pour le leur dire.
  */
-export function openModeSheet(current: Variants, editable: boolean, onSave: (v: Variants) => void, who = 'L’hôte', o: { title?: string; text?: string; ok?: string } = {}) {
+export function openModeSheet(current: Variants, editable: boolean, onSave: (v: Variants) => void, who = 'L’hôte', o: { title?: string; text?: string; ok?: string; sansMode?: boolean } = {}) {
   let v = withDefaults(current);
   const picker = modePicker(() => v, (x) => { v = x; draw(); }, editable);
   const eleven = h('button', { class: 'rb-voir', type: 'button', onclick: openRebondsSheet }, 'Voir les 11 cartes');
@@ -62,9 +62,9 @@ export function openModeSheet(current: Variants, editable: boolean, onSave: (v: 
   draw();
   const close = () => wrap.remove();
   const body = h('div', { class: 'scroll-y mode-corps' },
-    picker.el, eleven,
+    o.sansMode ? null : picker.el, o.sansMode ? null : eleven,
     h('div', { class: 'maison' }, h('b', null, 'Règles maison'), count, dice),
-    editable ? h('span', { class: 'maison__s' }, 'Elles s’ajoutent au mode, quel qu’il soit.') : null,
+    editable && !o.sansMode ? h('span', { class: 'maison__s' }, 'Elles s’ajoutent au mode, quel qu’il soit.') : null,
     groups,
     h('button', { class: 'rb-voir', type: 'button', onclick: () => openRulesSheet(v) }, 'Relire les règles du TOC'));
   const wrap = h('div', { class: 'sheet-wrap', onclick: (e: Event) => { if (e.target === wrap) close(); } },

@@ -47,6 +47,7 @@ import { prechargerPartie } from './ui/rendus';
 import { unlockAudio } from './ui/sound';
 import { DEFAULT_VARIANTS } from './engine';
 import { taBille } from './ui/compagnon';
+import { repriseScreen } from './ui/screens/reprise';
 import { playerScreen } from './ui/screens/player';
 import { shopScreen } from './ui/screens/shop';
 import { tableScreen } from './ui/screens/table';
@@ -254,6 +255,16 @@ function router() {
     return void openOnlineRoom(room[1], n, params.get('ligue'), params.get('invite')?.split(',').filter(Boolean) ?? [], params.has('autre'), params.has('robots'));
   }
   if (path === '/tournoi/nouveau') return setView(newLeagueScreen());
+  // Finir dans l'app une partie commencée sur un vrai plateau.
+  if (path === '/reprise') {
+    if (!navigator.onLine) return message('Pas de réseau', 'Pour finir votre partie chacun sur son téléphone, il faut du réseau.');
+    return setView(repriseScreen(async (etat, variants, place) => {
+      quitSession();
+      const code = await RoomSession.ouvrirReprise(etat, variants, place);
+      history.replaceState(null, '', '#/salle/' + code);
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    }));
+  }
   if (path === '/boutique') return setView(shopScreen({ wide: doublePage() }));
   // Ta fiche de héros (l'avatar de la une) : elle s'ouvre aussi hors ligne, avec ce que le téléphone sait de toi.
   // Double page : la fiche répond sur la page de droite, la bande reste à gauche.

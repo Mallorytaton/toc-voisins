@@ -33,6 +33,8 @@ export interface RoomSnapshot {
   slow?: boolean;
   /** Sur invitation : la table n'est pas annoncée à ta bande */
   prive?: boolean;
+  /** Une vraie partie qu'on finit dans l'app : chaque place est une couleur du plateau */
+  reprise?: boolean;
   createdAt?: number;
   /** Partie de tournoi : son code, et le membre attendu à chaque place ('' si aucun). */
   league?: string;
@@ -51,6 +53,8 @@ export interface Room {
   notifyLeague?(to: string[]): void;
   /** Reprend la place d'un joueur déconnecté pendant une partie. */
   takeSeat?(seat: number): Promise<void>;
+  /** S'assoit à une place libre (reprise d'une vraie partie : on touche sa couleur). */
+  choisirPlace?(seat: number): Promise<void>;
   /** L'hôte choisit les règles avant de lancer. */
   setVariants?(v: Variants): void;
   /** L'hôte choisit le rythme (en ligne seulement) : en direct ou à ton rythme. */

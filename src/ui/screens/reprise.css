@@ -1,0 +1,77 @@
+/* « Finir une vraie partie » (src/ui/screens/reprise.ts) */
+.reprise { padding: calc(var(--safe-top) + 10px) 16px calc(var(--safe-bottom) + 18px); gap: 13px; }
+/* Le plateau prend toute la largeur : on resserre autour, pour que le bouton tienne sur un petit écran et sur une tablette couchée */
+.reprise[data-etape='plateau'] { gap: 9px; padding-bottom: calc(var(--safe-bottom) + 14px); }
+.rp-tete { display: flex; align-items: center; gap: 12px; flex: none; }
+.rp-titre { flex: 1; min-width: 0; font: 400 33px/1 var(--fx); letter-spacing: .02em; color: #fff; text-shadow: var(--stroke-3), 4px 5px 0 var(--ink); padding: 6px 0 2px 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rp-pas { flex: none; display: flex; gap: 4px; }
+.rp-pas > i { width: 10px; height: 10px; border: 2.5px solid var(--ink); border-radius: 50%; background: #fff; }
+.rp-pas > .on { background: var(--jaune); }
+.rp-texte { margin: 0; padding: 11px 14px 10px; border: 3px solid var(--ink); border-radius: 12px; background: #fff; box-shadow: 4px 5px 0 var(--ink); font: 700 15px/1.4 var(--text); text-wrap: pretty; }
+.rp-texte--court { padding: 9px 12px 8px; font-size: 13.5px; line-height: 1.35; }
+.rp-note { margin: 0; font: 800 12.5px/1.4 var(--text); text-wrap: pretty; }
+.rp-trois { margin: 0; padding: 0; list-style: none; counter-reset: pas; display: flex; flex-direction: column; gap: 7px; }
+.rp-trois > li { counter-increment: pas; display: flex; align-items: center; gap: 10px; font: 900 15px/1.2 var(--text); }
+.rp-trois > li::before { content: counter(pas); flex: none; width: 28px; height: 28px; border: 3px solid var(--ink); border-radius: 9px; background: var(--jaune); font: 400 19px/25px var(--fx); text-align: center; box-sizing: border-box; }
+.rp-q { display: flex; flex-direction: column; gap: 9px; }
+.rp-q > b { font: 900 15.5px/1.2 var(--text); }
+.rp-couleurs { display: grid; grid-template-columns: repeat(var(--n, 4), minmax(0, 1fr)); gap: 8px; }
+.rp-c { position: relative; min-width: 0; padding: 9px 2px 8px; border: 3px solid var(--ink); border-radius: 15px; background: #fff; color: var(--ink); box-shadow: 0 4px 0 var(--ink); display: flex; flex-direction: column; align-items: center; gap: 6px; font: 900 13px/1 var(--text); cursor: pointer; }
+.rp-c[aria-checked='true'] { background: color-mix(in srgb, var(--cc) 34%, #fff); translate: 0 3px; box-shadow: 0 1px 0 var(--ink), 0 0 0 3px #fff; }
+.rp-c[aria-checked='true']::after, .rp-opt[aria-checked='true']::after { content: '✓'; position: absolute; right: -6px; top: -9px; width: 23px; height: 23px; border: 3px solid var(--ink); border-radius: 50%; background: var(--jaune); font: 900 13px/18px var(--text); text-align: center; box-sizing: border-box; }
+.rp-palette > .rp-c { padding: 7px 2px 6px; gap: 4px; }
+
+/* Le plateau, vu de dessus, dans le repère du jeu (360 × 360) */
+.rp-plateau { position: relative; align-self: center; width: 360px; height: 360px; flex: none; border: 3px solid var(--ink); border-radius: 22px; background: #f2b169; box-shadow: 5px 6px 0 var(--ink); box-sizing: content-box; touch-action: none; user-select: none; -webkit-user-select: none; cursor: crosshair; }
+.rp-plan { position: absolute; left: 0; top: 0; width: 360px; height: 360px; pointer-events: none; transform-origin: 0 0; }
+.rp-pad, .rp-depart { position: absolute; }
+.rp-depart { border-radius: 50%; }
+.rp-bois { position: absolute; left: 0; top: 0; width: 360px; height: 360px; }
+/* La loupe : on voit dans quel trou la bille va tomber, au-dessus du doigt */
+.rp-loupe { position: absolute; z-index: 5; width: 118px; height: 118px; border: 5px solid var(--ink); border-radius: 50%; background: #f2b169; box-shadow: 0 0 0 4px #fff, 4px 8px 0 4px rgba(22, 19, 31, .45); overflow: hidden; pointer-events: none; box-sizing: border-box; }
+.rp-loupe[hidden] { display: none; }
+.rp-fantome { position: absolute; animation: rpPose .5s ease-in-out infinite alternate; }
+.rp-fantome--reprend { border-radius: 50%; box-shadow: 0 0 0 2px #fff, 0 0 0 3.5px var(--ink); }
+@keyframes rpPose { from { scale: 1; } to { scale: 1.16; } }
+
+.rp-opts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.rp-opt { position: relative; padding: 13px 12px 12px; border: 3px solid var(--ink); border-radius: 16px; background: #fff; color: var(--ink); box-shadow: 0 4px 0 var(--ink); display: flex; flex-direction: column; align-items: flex-start; gap: 5px; text-align: left; cursor: pointer; font: 700 12.5px/1.3 var(--text); }
+.rp-opt > b { font: 400 27px/1 var(--fx); letter-spacing: .03em; }
+.rp-opt[aria-checked='true'] { background: var(--jaune); translate: 0 3px; box-shadow: 0 1px 0 var(--ink); }
+
+/* Le rideau entre deux joueurs */
+.rp-rideau { position: relative; flex: 1 0 380px; border: 3px solid var(--ink); border-radius: 24px; background: var(--cc); box-shadow: 5px 6px 0 var(--ink); overflow: hidden; isolation: isolate; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; text-align: center; }
+.rp-rideau > .rays { --rx: 50%; --ry: 50%; z-index: -1; }
+.rp-rideau > span { padding: 8px 14px 7px; border: 3px solid var(--ink); border-radius: 10px; background: #fff; font: 900 16px/1.2 var(--text); rotate: -2deg; }
+.rp-rideau > b { font: 400 72px/1 var(--fx); letter-spacing: .03em; color: #fff; text-shadow: var(--stroke-4, var(--stroke-3)), 5px 7px 0 var(--ink); }
+.rp-rideau > small { font: 900 14px/1.2 var(--text); }
+/* Les cartes à choisir */
+.rp-clavier { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.rp-touche { min-width: 0; height: 68px; padding: 7px 1px 6px; border: 3px solid var(--ink); border-radius: 13px; background: #fffdf6; color: var(--ink); box-shadow: 0 4px 0 var(--ink); display: flex; flex-direction: column; align-items: center; justify-content: space-between; cursor: pointer; }
+.rp-touche > b { font: 400 34px/1 var(--fx); }
+.rp-touche > small { max-width: 100%; font: 900 8.5px/1 var(--text); letter-spacing: .02em; text-transform: uppercase; white-space: nowrap; overflow: hidden; }
+.rp-touche:active { translate: 0 3px; box-shadow: 0 1px 0 var(--ink); background: var(--jaune); }
+.rp-touche:disabled { background: #c4ece3; border-color: #5c9f92; box-shadow: 0 4px 0 #5c9f92; color: #5c9f92; cursor: default; }
+.rp-main { min-height: 142px; padding: 10px; border: 3px dashed var(--ink); border-radius: 18px; background: rgba(255, 255, 255, .35); display: flex; align-items: center; justify-content: center; gap: 5px; }
+.rp-main > span { max-width: 230px; font: 800 13px/1.4 var(--text); text-align: center; }
+.rp-main > button { flex: 0 1 62px; min-width: 0; height: 112px; padding: 0; border: 0; background: none; cursor: pointer; display: grid; place-items: center; }
+.rp-main .pcard { position: static; flex: none; scale: .66; margin: -10px -16px; }
+/* On relit */
+.rp-liste { display: flex; flex-direction: column; gap: 8px; }
+.rp-ligne { display: flex; align-items: center; gap: 12px; padding: 9px 13px; border: 3px solid var(--ink); border-radius: 16px; background: #fff; }
+.rp-ligne > div:not(.bille) { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; font: 700 13px/1.3 var(--text); }
+.rp-ligne b { font: 900 16px/1 var(--text); display: flex; align-items: center; gap: 7px; }
+.rp-ligne em { padding: 3px 7px 2px; border-radius: 7px; background: var(--ink); color: #fff; font: 900 10px/1 var(--text); font-style: normal; text-transform: uppercase; letter-spacing: .04em; }
+.rp-ligne__c { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; font: 900 13px/1 var(--text); }
+.rp-code { font: 400 40px/1 var(--fx); letter-spacing: .04em; }
+.reprise .btn:disabled { background: #c4ece3; border-color: #5c9f92; box-shadow: 0 6px 0 #5c9f92; color: #5c9f92; text-shadow: none; }
+.reprise > .btn { flex: none; }
+.rp-regles { display: flex; }
+
+/* Dans « Nouvelle partie » */
+.vraie { width: 100%; padding: 10px 14px 9px; border: 3px solid var(--ink); border-radius: 16px; background: #f7c98d; color: var(--ink); box-shadow: 0 4px 0 var(--ink); display: flex; align-items: center; gap: 13px; text-align: left; cursor: pointer; }
+.vraie:active { translate: 0 3px; box-shadow: 0 1px 0 var(--ink); }
+.vraie > i { flex: none; display: grid; grid-template-columns: 15px 15px; gap: 4px; }
+.vraie > span { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.vraie b { font: 400 22px/1 var(--fx); letter-spacing: .02em; }
+.vraie small { font: 700 12px/1.2 var(--text); }

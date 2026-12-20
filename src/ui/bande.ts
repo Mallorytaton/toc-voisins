@@ -7,7 +7,7 @@ import { type FriendView, callFriends, currentUid, inviteFriend, watchFriends } 
 import { type OpenTable, declineTables, friendCount, myAlbums, tablesToJoin } from '../net/tables';
 import { deNom, h, toast } from './dom';
 import { DEMO, DEMO_FRIENDS, DEMO_LEAGUE, DEMO_UID } from './demo';
-import { ICONS, avatar, button, icon } from './kit/kit';
+import { ICONS, avatar, bille, button, icon } from './kit/kit';
 import { ROUTES, go } from './nav';
 import { modePicker, openModeSheet } from './screens/rules';
 
@@ -104,6 +104,9 @@ export function openNewGame(o: { rebond?: boolean; live?: OpenTable[] } = {}) {
       h('div', { class: 'qui', role: 'radiogroup', 'aria-label': 'Avec qui ?' }, ...whoBtns), note,
       gos, picker.el, maison),
     open,
+    // Une partie commencée en vrai, qu'on ne peut pas finir autour de la table.
+    online ? h('button', { class: 'vraie', type: 'button', onclick: () => { close(); go('/reprise'); } }, h('i', { 'aria-hidden': 'true' }, ...(['coral', 'blue', 'yellow', 'teal'] as const).map((c) => bille(c, { size: 15 }))),
+      h('span', null, h('b', null, 'Finir une vraie partie'), h('small', null, 'Commencée sur un plateau, terminée ici'))) : null,
     h('div', { class: 'deux-liens' },
       // L'initiation : une partie guidée, pour apprendre ou faire découvrir le jeu.
       h('button', { class: 'link-btn', type: 'button', onclick: () => { close(); go('/initiation'); } }, 'Partie d’initiation'),

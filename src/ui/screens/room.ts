@@ -9,8 +9,8 @@ import { getLeagueOnce } from '../../net/league';
 import { confirmSheet } from '../confirm';
 import { DEMO } from '../demo';
 import { deNom, h, toast } from '../dom';
-import { type CharId, type ColorName, TEAM_BG, TEAM_INK, TEAM_NAMES } from '../kit/data';
-import { ICONS, avatar, backButton, button, icon, segmented } from '../kit/kit';
+import { type CharId, type ColorName, SEAT_COLORS, TEAM_BG, TEAM_INK, TEAM_NAMES } from '../kit/data';
+import { ICONS, avatar, backButton, bille, button, icon, segmented } from '../kit/kit';
 import type { Humeur } from '../kit/perso';
 import { ROUTES, go } from '../nav';
 import { burstEl } from '../planche';
@@ -19,6 +19,7 @@ import { type FriendView, inviteFriend, watchFriends } from '../../net/social';
 import { spread } from '../album/spread';
 import { DEMO_FRIENDS } from '../demo';
 import { qrCard } from '../qr';
+import { NOM_DU_PLATEAU, montrerCode } from './reprise';
 import { modeTicket } from './rules';
 import { openCallSheet } from '../bande';
 import { type OpenTable, isDeclined, onTables, tableOrder, tablesToJoin } from '../../net/tables';
@@ -175,6 +176,12 @@ export function roomScreen(room: Room, onStart: () => void, o: { wide?: boolean 
         m ? at(spot, avatar(m.char, m.color, spot.size, 'content', { flip: spot.flip, ombre: true })) : chair('…'),
         nameTag(spot, m?.name ?? '…', chipEl('Prévenir', ' aff-chip--go')));
     }
+    // Une vraie partie qu'on finit ici : chaque place est une couleur du plateau, et chacun touche la sienne.
+    if (!p && s.reprise) {
+      const c = SEAT_COLORS[s.n][seat], assis = s.mySeat >= 0;
+      return h('button', { class: 'aff-slot aff-slot--empty', type: 'button', 'aria-label': assis ? `${NOM_DU_PLATEAU[c]} : place libre` : `Je suis ${NOM_DU_PLATEAU[c].toLowerCase()}`, onclick: () => (assis ? montrerCode(room) : void room.choisirPlace?.(seat)) },
+        chair(bille(c, { size: Math.round(spot.size * 0.56) })), nameTag(spot, NOM_DU_PLATEAU[c], assis ? null : chipEl('Moi !', ' aff-chip--go')));
+    }
     if (!p)
       return h('button', { class: 'aff-slot aff-slot--empty', type: 'button', 'aria-label': 'Place libre : inviter un ami', onclick: call },
         chair(icon(ICONS.plus, Math.round(spot.size * 0.34), 3.6)),
@@ -203,11 +210,11 @@ export function roomScreen(room: Room, onStart: () => void, o: { wide?: boolean 
   const bots = h('button', { class: 'aff-mini', type: 'button', onclick: () => room.fillBots?.() }, 'Compléter avec des robots');
   // En ligne, on appelle sa bande ; hors ligne, il n'y a que le lien (et les robots).
   const online = !DEMO && navigator.onLine;
-  const call = () => (online || DEMO ? openCallSheet(room, () => void shareInvite(room)) : void shareInvite(room));
+  const call = () => (room.snapshot().reprise ? montrerCode(room) : online || DEMO ? openCallSheet(room, () => void shareInvite(room)) : void shareInvite(room));
 
   // Les réglages de la salle : règles, rythme, plateau sur une tablette, suppression. L'hôte les change avant de lancer.
   const isHost = () => { const s = room.snapshot(); return !!s.seats[s.mySeat]?.host; };
-  const rulesEditable = () => isHost() && room.snapshot().status === 'waiting' && !!room.setVariants;
+  const rulesEditable = () => isHost() && room.snapshot().status === 'waiting' && !room.snapshot().reprise && !!room.setVariants;
   const rules = modeTicket(() => room.snapshot().variants, rulesEditable, (v) => room.setVariants?.(v),
     { kicker: 'On joue en', who: () => room.snapshot().seats.find((p) => p?.host)?.name ?? 'L’hôte' });
   // Rythme : en direct (sans chrono, tout le monde en même temps) ou à ton rythme (sur plusieurs jours).
@@ -330,14 +337,16 @@ export function roomScreen(room: Room, onStart: () => void, o: { wide?: boolean 
     recitK.textContent = story ? 'Précédemment…' : full ? 'Ce soir…' : 'En coulisses…';
     recitT.textContent = story
       ?? (s.status === 'playing' && s.mySeat < 0 ? (s.slow ? 'Partie à ton rythme déjà commencée.' : 'Partie en cours. Reprends la place d’un joueur déconnecté.')
-        : full ? 'Tout le monde est là. On y va ?'
+        : s.reprise && s.status === 'waiting' && s.mySeat < 0 ? 'Touche ta couleur : tes cartes t’attendent.'
+          : full ? (s.reprise ? 'Tout le monde a sa couleur. On reprend ?' : 'Tout le monde est là. On y va ?')
+            : s.reprise ? `${joined} / ${s.n} joueurs · chacun scanne le code, puis touche sa couleur`
           : s.slow ? `${joined} / ${s.n} joueurs · chacun rejoint quand il veut` : `${joined} / ${s.n} joueurs · on attend les autres…`);
     paceSum.textContent = s.slow ? 'À ton rythme, sur plusieurs jours' : 'En direct, sans chrono';
     paceGo.textContent = paceEditable() ? 'Changer ›' : 'Voir ›';
     const ready = full && host, hostName = s.seats.find((p) => p?.host)?.name ?? 'L’hôte';
     const missing = s.league ? waitingFor() : [], canCall = s.status === 'waiting' && s.mySeat >= 0 && !full && (!s.league || missing.length > 0);
     main = ready ? () => room.launch() : s.league ? () => notify(waitingFor()) : call;
-    launch.textContent = ready ? 'C’est parti !' : full ? `${hostName} lance la partie…` : !canCall ? 'On attend les autres…' : s.league ? 'Prévenir les absents !' : online || DEMO ? 'Appeler des amis !' : 'Envoyer le lien !';
+    launch.textContent = ready ? (s.reprise ? 'On reprend !' : 'C’est parti !') : full ? `${hostName} lance la partie…` : !canCall ? 'On attend les autres…' : s.league ? 'Prévenir les absents !' : s.reprise ? 'Montrer le code !' : online || DEMO ? 'Appeler des amis !' : 'Envoyer le lien !';
     // Le nom du bouton reste « Lancer la partie » pour les lecteurs d'écran.
     if (ready) launch.setAttribute('aria-label', 'Lancer la partie');
     else launch.removeAttribute('aria-label');

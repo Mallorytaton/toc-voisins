@@ -10,6 +10,13 @@ Le jeu de TOC en équipes, sur ton téléphone : crée ta salle, invite tes amis
 3. **Places libres** : « Appeler des amis », ou « Compléter avec des robots ». Quand la salle est pleine, il lance la partie (compte à rebours 3-2-1-TOC !).
 4. **À ton tour** : touche une carte, puis la bille qui s'illumine si plusieurs sont possibles (le Valet demande aussi la bille à échanger, pour le 7, un tableau montre toutes les façons de partager les 7 pas entre deux billes et on touche celle qu'on veut, le Joker demande sa valeur), puis « Jouer ». Pas de chrono : tu prends le temps qu'il te faut.
 
+### Finir une vraie partie
+
+Une partie commencée sur un plateau en bois se termine dans l’app (« Nouvelle partie », puis « Finir une vraie partie »). Sur un seul téléphone : on pose les billes, on dit où en est la donne, puis le téléphone passe de main en main et chacun choisit ses cartes. La table s’ouvre, chacun entre avec le code, touche sa couleur et retrouve sa main.
+
+- Le calcul est dans `src/app/reprise.ts` (testé), les écrans dans `src/ui/screens/reprise.ts`. L’état préparé attend dans `meta.reprise` (sans les mains, rangées tout de suite à leur place) ; `startGame` le reprend au lieu de distribuer.
+- On ne connaît pas les cartes déjà jouées : la donne suivante repart d’un paquet neuf. Sans les Rebondissements.
+
 ### Les réactions et les pronostics
 
 - **Réagir** : le bouton des réactions propose douze choses à lancer au joueur de son choix. Quatre gentillesses (cœur, bouquet, couronne, « Tope là ! » pour son partenaire) et huit farces (tomate, boule de neige, tarte, ballon d'eau, poulet, enclume, orage, réveil). Toute la table les voit passer d'un perso à l'autre ; celles qu'on reçoit arrivent sur sa bille, qui passe la tête au bas du plateau. Trois d'entre elles se proposent aussi sur la page BOUM. Contre des robots, ils répondent et réagissent entre eux. Il n'y a plus de phrases toutes faites : pour parler, il y a le chat.
