@@ -8,7 +8,6 @@ import { type OpenTable, declineTables, friendCount, myAlbums, tablesToJoin } fr
 import { deNom, h, toast } from './dom';
 import { DEMO, DEMO_FRIENDS, DEMO_LEAGUE, DEMO_UID } from './demo';
 import { ICONS, avatar, button, icon } from './kit/kit';
-import { mascot } from './mascot';
 import { ROUTES, go } from './nav';
 import { modePicker, openModeSheet } from './screens/rules';
 
@@ -114,7 +113,7 @@ export function openNewGame(o: { rebond?: boolean; live?: OpenTable[] } = {}) {
 /** Quelqu'un attend déjà : avant d'ouvrir une deuxième table (depuis un ami, une fiche…), on demande. */
 export function alreadyOpenScreen(live: OpenTable[], join: (t: OpenTable) => void, other: () => void): HTMLElement {
   return h('div', { class: 'screen deja-page', 'data-tone': 'rouge' },
-    mascot('content', 150),
+    avatar(live[0].host.char, live[0].host.color, 120, 'joie'),
     h('h1', { class: 'deja-page__t' }, live.length > 1 ? 'On t’attend déjà !' : `${live[0].host.name} t’attend déjà !`),
     h('p', { class: 't-body' }, live.length > 1 ? 'Tes amis ont déjà ouvert ces tables. Tu en rejoins une ?' : 'Sa table est ouverte, et il reste de la place. Tu la rejoins ?'),
     h('div', { class: 'deja-page__l' }, ...live.slice(0, 3).map((t) => tableTicket(t, () => join(t)))),

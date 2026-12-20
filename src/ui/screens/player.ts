@@ -10,7 +10,7 @@ import { DEMO } from '../demo';
 import { h } from '../dom';
 import { COL, type CharId, type ColorName, cardLook } from '../kit/data';
 import { ICONS, avatar, backButton, icon, playingCard } from '../kit/kit';
-import { tocSays } from '../mascot';
+import { billeDit } from '../compagnon';
 import { ROUTES, go } from '../nav';
 import { burstEl } from '../planche';
 import { titreOf } from '../../app/shop';
@@ -101,7 +101,7 @@ export function playerScreen(id: string): { el: HTMLElement; cleanup: () => void
           h('span', { class: 't-mini' }, 'Carte fétiche'),
           h('div', { class: 'heros__mini' }, playingCard(fav[0] + (fav[0] === 'X' ? '' : 'D') + '0')),
           h('b', null, CARD_NAMES[fav[0]] ?? `Le ${cardLook(fav[0] + 'S0').r}`), h('span', null, `jouée ${fmt(fav[1])} fois`)) : null) : null,
-      !games ? h('div', { class: 'card', style: { alignSelf: 'stretch', padding: '8px 14px 14px' } }, tocSays(
+      !games ? h('div', { class: 'card', style: { alignSelf: 'stretch', padding: '8px 14px 14px' } }, billeDit(
         offline ? 'Tes chiffres (parties, victoires, BOUM) apparaîtront dès que tu seras connecté.'
           : mine ? 'Pas encore de partie comptée : tes chiffres apparaîtront après ta prochaine partie en ligne.'
             : `${p.nick} n’a pas encore de partie comptée.`, 'concentre')) : null,
@@ -120,7 +120,7 @@ export function playerScreen(id: string): { el: HTMLElement; cleanup: () => void
     const p = uid ? await playerProfile(uid).catch(() => null) : null;
     if (!alive) return;
     if (!p) {
-      if (!local) body.replaceChildren(h('div', { class: 'card', style: { alignSelf: 'stretch', padding: '8px 14px 14px' } }, tocSays('Ce joueur n’existe plus.', 'surpris')));
+      if (!local) body.replaceChildren(h('div', { class: 'card', style: { alignSelf: 'stretch', padding: '8px 14px 14px' } }, billeDit('Ce joueur n’existe plus.', 'panique')));
       return;
     }
     // Ta fiche garde ton perso du téléphone (un changement de héros pas encore synchronisé s'y voit déjà).

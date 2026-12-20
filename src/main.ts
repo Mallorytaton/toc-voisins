@@ -46,7 +46,7 @@ import { watchMyGames } from './net/slow';
 import { prechargerPartie } from './ui/rendus';
 import { unlockAudio } from './ui/sound';
 import { DEFAULT_VARIANTS } from './engine';
-import { mascot } from './ui/mascot';
+import { taBille } from './ui/compagnon';
 import { playerScreen } from './ui/screens/player';
 import { shopScreen } from './ui/screens/shop';
 import { tableScreen } from './ui/screens/table';
@@ -149,9 +149,9 @@ function setAlbum(tab: Tab, left: View, right: View) {
   app.replaceChildren(sp.el);
   window.scrollTo(0, 0);
 }
-/** Page de droite en attendant un choix à gauche : Toc dit quoi toucher. */
+/** Page de droite en attendant un choix à gauche : ta bille dit quoi toucher. */
 const pickHint = (title: string, text: string, action?: [string, () => void]) => h('div', { class: 'screen livre__attente' },
-  mascot('content', 150), h('span', { class: 't-title' }, title), h('span', { class: 't-body' }, text),
+  taBille('content', 120), h('span', { class: 't-title' }, title), h('span', { class: 't-body' }, text),
   action ? button(action[0], 'primary', action[1], { size: 'md' }) : null);
 /** Page de droite qui se remplit dès que ses données arrivent (l'indication en attendant). */
 function lazyPage(hint: HTMLElement, pick: (show: (v: View) => void) => () => void): View {
@@ -321,7 +321,7 @@ function router() {
 
 function message(title: string, text: string) {
   setView(h('div', { class: 'screen', style: { justifyContent: 'center', textAlign: 'center', alignItems: 'center' } },
-    mascot('surpris', 150),
+    taBille('panique', 120),
     h('span', { class: 't-title' }, title),
     h('p', { class: 't-body' }, text),
     button('Retour à l’accueil', 'primary', () => go(ROUTES.home), { block: true })));

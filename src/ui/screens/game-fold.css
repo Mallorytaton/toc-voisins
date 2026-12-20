@@ -54,7 +54,7 @@
 .game--pli .g-toast { scale: calc(var(--u, 1) * 1.06); transform-origin: 0 0; }
 .game--pli .g-moment { top: calc(var(--bas, 420px) - 30px); scale: var(--u, 1); transform-origin: 50% 0; }
 .game--pli .g-skip { top: calc(var(--bas, 420px) - 60px); scale: var(--u, 1); transform-origin: 100% 100%; pointer-events: auto; }
-.game--pli .toc-peek { top: calc(var(--bas, 420px) - 84px); }
+.game--pli .boum-peek { top: calc(var(--bas, 420px) - 84px); }
 /* Les persos : dans les marges de la double page, à la taille de la maquette ; nulle part quand chacun a sa fiche */
 .game[data-avs='marges'] .seat-av { scale: .78; }
 .game[data-avs='marges'] .seat-av__name { font-size: 9.5px; }

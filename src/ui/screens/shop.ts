@@ -12,7 +12,7 @@ import { COL } from '../kit/data';
 import { bille, billeSkin, button, tabbar } from '../kit/kit';
 import { bille3d } from '../rendus';
 import { inPage, signets, spread } from '../album/spread';
-import { mascot } from '../mascot';
+import { taBille } from '../compagnon';
 
 type Rayon = 'bille' | 'cri' | 'plateau' | 'titre';
 const RAYONS: [Rayon, string][] = [['bille', 'Billes'], ['cri', 'Cris'], ['plateau', 'Plateaux'], ['titre', 'Titres']];
@@ -69,7 +69,7 @@ export function shopScreen(o: { wide?: boolean } = {}): { el: HTMLElement; clean
   };
 
   // ---------- Pliants : la cabine d'essayage, sur la page de droite (maquette « TOC sur pliants ») ----------
-  // L'objet touché à gauche passe aussitôt en cabine : on le voit en grand, Toc donne son avis, et on l'achète ou on le
+  // L'objet touché à gauche passe aussitôt en cabine : on le voit en grand, ta bille donne son avis, et on l'achète ou on le
   // porte sans changer de page.
   let chosen: ShopItem | undefined;
   const cabin = h('div', { class: 'livre__corps cabine' });
@@ -79,7 +79,7 @@ export function shopScreen(o: { wide?: boolean } = {}): { el: HTMLElement; clean
     const miss = it.price - draftProfile().tokens, mine = owns(it.id), on = wears(it);
     cabin.replaceChildren(
       h('div', { class: 'cabine__scene' }, h('i', { class: 'rays' }), preview(it),
-        h('span', { class: 'cabine__toc' }, mascot(on ? 'vainqueur' : 'surpris', 118)),
+        h('span', { class: 'cabine__moi' }, taBille(on ? 'joie' : 'content', 100)),
         h('span', { class: 'cabine__bulle' }, on ? 'Ça te va bien !' : 'Oh, la classe !')),
       h('div', { class: 'card cabine__fiche' },
         h('b', null, it.kind === 'bille' ? `Bille ${it.name}` : it.name),

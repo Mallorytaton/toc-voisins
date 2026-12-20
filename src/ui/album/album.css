@@ -55,14 +55,13 @@
 .une2__tete > .tag { rotate: 1.5deg; white-space: nowrap; }
 .une2__tete--d > .tag { margin-right: auto; padding: 6px 8px 5px; font-size: 10px; letter-spacing: .05em; rotate: -1.5deg; }
 .une2__tete .une-logo { margin-right: 0; }
-/* La couverture du jour : toi, Toc, et ce qu'il raconte */
+/* La couverture du jour : ta bille, et ce qu'elle raconte */
 /* Sur un écran haut (tablette tenue en hauteur), la couverture prend la place qui reste */
 .livre__corps > .une2__couv { position: relative; flex: 1 0 300px; max-height: 460px; margin-top: 10px; }
 .une2__date { position: absolute; z-index: 2; left: 12px; top: -15px; rotate: -2deg; }
 .une2__bulle { position: absolute; z-index: 2; right: 14px; top: 20px; max-width: 208px; box-sizing: border-box; padding: 10px 13px 9px; border: 3px solid var(--ink); border-radius: 16px 16px 16px 4px; background: #fff; box-shadow: 4px 5px 0 var(--ink); font: 800 14px/1.25 var(--text); text-wrap: pretty; rotate: 1.5deg; }
-.une2__bulle .une-toc__t { font: inherit; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
+.une2__bulle .une-dit__t { font: inherit; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
 .une2__moi { position: absolute; z-index: 1; left: 22px; bottom: 6px; pointer-events: none; }
-.une2__toc { position: absolute; z-index: 1; right: 6px; bottom: 0; pointer-events: none; }
 /* L'épisode qui t'attend */
 .une2__suite { display: flex; align-items: stretch; border: 3px solid var(--ink); border-radius: 20px; background: var(--paper); box-shadow: 5px 6px 0 var(--ink); overflow: hidden; }
 .une2__suite[hidden] { display: none; }
@@ -116,7 +115,7 @@ button.une2__ami { cursor: pointer; }
 .une2__rang-l { height: 40px; padding: 0 14px 0 12px; display: flex; align-items: center; gap: 12px; border: 3px solid var(--ink); border-radius: 12px; background: #fff; color: var(--ink); font: 900 15px/1 var(--text); }
 .une2__rang-l--moi { background: var(--jaune); }
 .une2__rang-l > b { width: 18px; font: italic 400 26px/1 var(--fx); padding-top: 2px; }
-.une2__rang-l > span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.une2__rang-l > span:not(.avatar) { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .une2__rang-l > em { font-style: normal; }
 .une2__rang > .une2__lien { align-self: center; min-height: 30px; font-size: 13px; }
 
@@ -154,11 +153,11 @@ button.une2__ami { cursor: pointer; }
 .cabine__tete { flex: none; display: flex; align-items: center; height: 56px; }
 .cabine__tete > .tag { rotate: -1.5deg; }
 .cabine { gap: 14px; }
-/* La scène : l'objet en grand, Toc et son avis */
+/* La scène : l'objet en grand, ta bille et son avis */
 .livre__corps > .cabine__scene { position: relative; flex: 1 0 300px; max-height: 480px; border: 3px solid var(--ink); border-radius: 22px; background: var(--nuit); box-shadow: 5px 6px 0 var(--ink); overflow: hidden; isolation: isolate; display: grid; place-items: center; }
 .cabine__scene > .rays { --rx: 50%; --ry: 42%; z-index: 0; }
-.cabine__scene > :not(.rays):not(.cabine__toc):not(.cabine__bulle) { position: relative; z-index: 1; scale: 1.5; margin-bottom: 40px; }
-.cabine__toc { position: absolute; z-index: 2; left: 10px; bottom: -6px; pointer-events: none; }
+.cabine__scene > :not(.rays):not(.cabine__moi):not(.cabine__bulle) { position: relative; z-index: 1; scale: 1.5; margin-bottom: 40px; }
+.cabine__moi { position: absolute; z-index: 2; left: 10px; bottom: -6px; pointer-events: none; }
 .cabine__bulle { position: absolute; z-index: 3; left: 96px; bottom: 96px; padding: 7px 12px 6px; border: 2.5px solid var(--ink); border-radius: 14px 14px 14px 4px; background: #fff; box-shadow: 3px 4px 0 var(--ink); font: 800 14px/1.2 var(--text); white-space: nowrap; rotate: -3deg; }
 .cabine__fiche { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border-radius: 20px; }
 .cabine__fiche > b { font: italic 400 40px/1 var(--fx); letter-spacing: .02em; text-transform: uppercase; }

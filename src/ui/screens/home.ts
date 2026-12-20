@@ -1,5 +1,5 @@
 // La une : ce qui se passe maintenant, en grand (la table que quelqu'un de ta bande vient d'ouvrir, une partie à reprendre, le
-// prochain épisode de ton album), « Nouvelle partie » et « J'ai un code », tes parties à ton rythme, et Toc qui raconte.
+// prochain épisode de ton album), « Nouvelle partie » et « J'ai un code », tes parties à ton rythme, et ta bille qui raconte.
 import { draftProfile, levelOf } from '../../app/profile';
 import { lastTime, nemesis } from '../../app/rivaux';
 import { type League, parseLeagueCode, refusedBy, watchMyLeagues } from '../../net/league';
@@ -18,7 +18,7 @@ import { type CharId, type ColorName, TEAM_BG, TEAM_INK, TEAM_NAMES } from '../k
 import { deNom, h, toast } from '../dom';
 import { ICONS, avatar, bille, billeSkin, button, icon, tabbar } from '../kit/kit';
 import { bille3d } from '../rendus';
-import { mascot } from '../mascot';
+import { taBille } from '../compagnon';
 import { ROUTES, go } from '../nav';
 import { confirmSheet } from '../confirm';
 import { nudgePlayers } from '../../net/push';
@@ -41,7 +41,7 @@ function routeFromScan(text: string): string | null {
   return c ? '/salle/' + c : null;
 }
 
-/** Les conseils de Toc, un par jour, quand il n'a rien de plus pressant à raconter. */
+/** Les conseils de ta bille, un par jour, quand elle n'a rien de plus pressant à raconter. */
 const TIPS = [
   'Le Valet échange deux billes de place. Garde-le pour les coups durs.',
   'Avec un 7, tu partages tes 7 trous entre plusieurs billes. De quoi en renvoyer deux d’un coup.',
@@ -192,7 +192,7 @@ export function homeScreen(o: { wide?: boolean } = {}): { el: HTMLElement; clean
     if (fresh) return { tag: `Salut ${p.nick || 'toi'} !`, title: 'Apprends à jouer', chip: 'Une partie guidée', cta: 'Commencer !', go: () => go('/initiation'), ...friends };
     return {
       tag: `Salut ${p.nick || 'toi'} !`, title: 'On joue ?',
-      // Court : le bandeau tient sur une ligne (Toc, dessous, donne les prénoms).
+      // Court : le bandeau tient sur une ligne (ta bille, dessous, donne les prénoms).
       chip: online.length === 1 ? `${online[0].name} est là !` : online.length ? `${online.length} amis sont là !` : 'Appelle tes amis !',
       cta: 'C’est parti !', go: openNew, ...friends,
     };
@@ -297,10 +297,10 @@ export function homeScreen(o: { wide?: boolean } = {}): { el: HTMLElement; clean
     ...(slow.length > 3 ? [h('span', { class: 't-mini' }, `+ ${slow.length - 3} autre${slow.length > 4 ? 's' : ''}`)] : []));
   };
 
-  // ---------- Toc raconte : tes rivalités, ce qui se passe autour de toi, sinon un conseil ----------
-  const tocText = h('span', { class: 'une-toc__t' });
-  const toc = h('div', { class: 'une-toc' }, mascot('content', 84, 'buste'),
-    h('div', { class: 'une-toc__bubble' }, h('span', { class: 'une-toc__k' }, 'Toc raconte'), tocText));
+  // ---------- Ta bille raconte : tes rivalités, ce qui se passe autour de toi, sinon un conseil ----------
+  const tocText = h('span', { class: 'une-dit__t' });
+  const toc = h('div', { class: 'une-dit' }, taBille('content', 78),
+    h('div', { class: 'une-dit__bubble' }, h('span', { class: 'une-dit__k' }, 'Ta bille raconte'), tocText));
   /** Un album a besoin de toi : une table se lance, ou une partie hors app attend ton accord. */
   const liveIn = (l: League) => tables.some((t) => t.league === l.code);
   const needsMe = (l: League) => {
@@ -367,7 +367,7 @@ export function homeScreen(o: { wide?: boolean } = {}): { el: HTMLElement; clean
     }).catch(() => undefined);
 
   // ---------- Pliants : la une en double page (maquette « TOC sur pliants ») ----------
-  // À gauche, le sommaire : la couverture du jour (toi, Toc et ce qu'il raconte), « Nouvelle partie », « Rejoindre », et
+  // À gauche, le sommaire : la couverture du jour (ta bille et ce qu'elle raconte), « Nouvelle partie », « Rejoindre », et
   // l'épisode qui t'attend. À droite, ce soir dans la bande : qui est là, ton album, la nouveauté du kiosque, le classement.
   if (o.wide) {
     const sp = spread({ tone: 'jaune', cls: 'une2' });
@@ -376,8 +376,7 @@ export function homeScreen(o: { wide?: boolean } = {}): { el: HTMLElement; clean
       h('div', { class: 'une-hero__bg', 'aria-hidden': 'true' }, h('i', { class: 'rays' }), h('i', { class: 'une-hero__dots' })),
       h('span', { class: 'tag une2__date' }, day),
       h('div', { class: 'une2__bulle' }, tocText),
-      h('span', { class: 'une2__moi' }, avatar(p.char, p.color, 204, 'joie', { ombre: true })),
-      h('span', { class: 'une2__toc' }, mascot('content', 150)));
+      h('span', { class: 'une2__moi' }, avatar(p.char, p.color, 176, 'joie', { ombre: true })));
     const suite = h('div', { class: 'une2__suite', hidden: true });
     let marks = signets('home');
     sp.left.append(

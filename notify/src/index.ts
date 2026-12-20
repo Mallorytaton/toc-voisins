@@ -405,7 +405,7 @@ interface RoomForReminder {
 }
 
 /**
- * Une partie à ton rythme attend un joueur depuis plus de 24 h : Toc le relance, une fois par jour d'attente
+ * Une partie à ton rythme attend un joueur depuis plus de 24 h : on le relance, une fois par jour d'attente
  * (et plus après 7 jours : on laisse tranquille une partie abandonnée).
  */
 async function remindSlowGames(env: Env, db: Db) {
@@ -432,7 +432,7 @@ async function remindSlowGames(env: Env, db: Db) {
     for (const u of targets) {
       if (await looking(db, u)) continue;
       await pushTo(env, u, {
-        title: 'Toc s’impatiente !', body: `${title} t’attend depuis ${days > 1 ? days + ' jours' : 'hier'} : c’est à toi de jouer.`,
+        title: 'On n’attend plus que toi !', body: `${title} t’attend depuis ${days > 1 ? days + ' jours' : 'hier'} : c’est à toi de jouer.`,
         url: `${env.APP_URL}?g=${code}`, tag: `turn-${code}`, renotify: true, ttl: DAY / 1000, urgency: 'normal', badge: code,
       }, 'relance auto');
     }

@@ -11,7 +11,7 @@ import { avatar, avatarRing, button, segmented, tabbar } from '../kit/kit';
 import { ROUTES, go } from '../nav';
 import { savedMode } from '../bande';
 import { type OpenTable, onTables, tablesToJoin } from '../../net/tables';
-import { tocSays } from '../mascot';
+import { billeDit } from '../compagnon';
 import { cameraIcon, friendCodeFrom, openScanner, qrCard } from '../qr';
 
 type View = { el: HTMLElement; cleanup: () => void };
@@ -75,7 +75,7 @@ function friendsPane(): View {
         ...on.map((f) => friendRow(f, invited)),
         ...(off.length ? [h('span', { class: 't-label', style: { marginTop: 8 } }, 'Hors ligne'), ...off.map((f) => friendRow(f, invited))] : []),
       ]
-      : [tocSays('Pas encore d’amis. Partage ton code ami, ou ajoute celui d’un ami.', 'content')]));
+      : [billeDit('Pas encore d’amis. Partage ton code ami, ou ajoute celui d’un ami.', 'content')]));
   };
   const field = h('input', { class: 'field', placeholder: 'Ex. MIMI#4821', 'aria-label': 'Code ami à ajouter', autocapitalize: 'characters', style: { flex: 1 } });
   const add = async () => {
@@ -138,7 +138,7 @@ function chatPane(): { head: HTMLElement; body: HTMLElement; foot: HTMLElement |
       h('span', { style: { font: '700 12px var(--text)', color: '#1d7f67' } }, partner ? `Toi + ${partner.name}` : 'Pas encore de partenaire')),
     h('div', { class: 'duo' }, h('span', { style: { background: COL.coral.c } }), h('span', { style: { background: COL.yellow.c, marginLeft: -5 } })));
   if (!partner) {
-    list.replaceChildren(tocSays('Joue une partie en ligne : ton chat avec ton partenaire s’ouvrira ici.', 'concentre'));
+    list.replaceChildren(billeDit('Joue une partie en ligne : ton chat avec ton partenaire s’ouvrira ici.', 'concentre'));
     return { head, body: scroller, foot: null, cleanup: () => {} };
   }
   let lines: { me: boolean; t: string }[] = DEMO ? DEMO_CHAT.slice() : [];
@@ -267,7 +267,7 @@ function rankingPane(): { els: HTMLElement[]; cleanup: () => void } {
   const render = (rk: RankRow[], mine: [string, number, string] | null) => {
     const p = draftProfile();
     if (!rk.length) {
-      body.replaceChildren(real ? tocSays('Personne au classement pour l’instant. Gagne une partie en ligne pour y entrer !', 'vainqueur') : h('p', { class: 'empty' }, 'Chargement du classement…'));
+      body.replaceChildren(real ? billeDit('Personne au classement pour l’instant. Gagne une partie en ligne pour y entrer !', 'joie') : h('p', { class: 'empty' }, 'Chargement du classement…'));
       me.hidden = true;
       return;
     }

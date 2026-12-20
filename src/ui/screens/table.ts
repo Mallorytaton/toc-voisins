@@ -4,11 +4,11 @@
 import { RoomSession } from '../../net/session';
 import { h } from '../dom';
 import { avatar, button } from '../kit/kit';
-import { mascot } from '../mascot';
 import { ROUTES, go } from '../nav';
 import { unlockAudio } from '../sound';
 import { keepScreenOn } from '../keep-awake';
 import { gameScreen } from './game';
+import { logo } from './intro';
 
 export function tableScreen(code: string): { el: HTMLElement; cleanup: () => void } {
   const el = h('div', { class: 'table-screen' });
@@ -28,7 +28,7 @@ export function tableScreen(code: string): { el: HTMLElement; cleanup: () => voi
   const tipTimer = window.setTimeout(() => { sleepTip.hidden = screenOn.awake(); }, 2500);
   const waiting = (title: string, text: string, seats: HTMLElement[] = [], withSound = true) => el.replaceChildren(
     h('div', { class: 'table-wait' },
-      mascot('content', 150),
+      logo(210),
       h('span', { class: 't-mini' }, `Écran de table · TOC-${code}`),
       h('span', { class: 'table-wait__title' }, title),
       h('span', { class: 'table-wait__text' }, text),

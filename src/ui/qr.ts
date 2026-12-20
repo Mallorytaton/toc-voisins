@@ -1,16 +1,16 @@
-// QR codes d'ami : afficher le sien (avec Toc au centre), scanner celui d'un ami avec l'appareil photo.
+// QR codes d'ami : afficher le sien (avec ta bille au centre), scanner celui d'un ami avec l'appareil photo.
 // Lecture : le détecteur intégré au navigateur s'il existe (Android), sinon jsQR (iPhone, ordinateur),
 // chargé seulement au moment de scanner.
 import { renderSVG } from 'uqr';
 import { h, toast } from './dom';
 import { button } from './kit/kit';
-import { mascot } from './mascot';
+import { taBille } from './compagnon';
 
-/** Un QR code, avec la tête de Toc au centre (correction d'erreur maximale : il reste lisible). */
+/** Un QR code, avec ta bille au centre (correction d'erreur maximale : il reste lisible). */
 export function qrCard(text: string, size = 250): HTMLElement {
   const box = h('div', { class: 'qr', style: { width: size, height: size } });
   box.innerHTML = renderSVG(text, { ecc: 'H', border: 2, blackColor: '#2b2a3d', whiteColor: '#ffffff' });
-  box.append(h('span', { class: 'qr__toc' }, mascot('content', Math.round(size * 0.2), 'buste')));
+  box.append(h('span', { class: 'qr__bille' }, taBille('content', Math.round(size * 0.17))));
   return box;
 }
 

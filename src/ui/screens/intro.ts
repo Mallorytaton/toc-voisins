@@ -10,13 +10,12 @@ import type { Humeur } from '../kit/perso';
 import { EXEMPLE, ecrire, estRecette } from '../kit/recette';
 import { brouillon } from './atelier';
 import { ROUTES, go, takeLink } from '../nav';
-import { mascot } from '../mascot';
 import { burstEl } from '../planche';
 import { openBoardJoin } from '../table-invite';
 
-/** Le titre du jeu, lettré comme une couverture de BD. */
-export function logo() {
-  return h('div', { class: 'logo', role: 'img', 'aria-label': 'TOC' }, ...burstEl('var(--rouge)', 14, 37, 5), h('span', { 'aria-hidden': 'true' }, 'TOC !'));
+/** Le logo du jeu, le même que sur l'icône de l'app : « TOC », une bille à la place du O (scripts/icones.ts). */
+export function logo(w = 300) {
+  return h('img', { class: 'logo', src: `${import.meta.env.BASE_URL}rendus/logo.webp`, alt: 'TOC', width: w, height: Math.round((w * 744) / 1004) });
 }
 
 /** Un perso posé dans le décor (il flotte doucement). */
@@ -31,13 +30,13 @@ export function splashScreen(): HTMLElement {
       h('span', { class: 'tag splash__kicker' }, 'Le jeu de'),
       logo(),
       h('span', { class: 'splash__tagline' }, 'Le jeu qui brise des amitiés… et qui en crée.'),
-      // Toc au milieu de la bande : les quatre joueurs d'une table.
+      // Toute la bande est là, chacun avec son humeur.
       h('div', { class: 'splash__cast' },
         extra('couronne', 'blue', 'furieux', 74, { left: -4, top: 6, animationDelay: '-.4s' }),
         extra('tuque', 'coral', 'malin', 88, { left: 20, top: 92, animationDelay: '-1.3s' }),
         extra('lunettes', 'yellow', 'joie', 78, { right: 0, top: 0, animationDelay: '-.9s' }, true),
         extra('casquette', 'teal', 'panique', 84, { right: 22, top: 96, animationDelay: '-1.9s' }, true),
-        h('div', { class: 'splash__toc deco-anim' }, mascot('content', 176)))),
+        h('div', { class: 'splash__centre deco-anim' }, avatar('bandeau', 'rose', 150, 'joie', { ombre: true })))),
     h('div', { class: 'spacer' }),
     h('div', { class: 'splash__actions' },
       button('C’est parti !', 'primary', () => go(ROUTES.onboard), { size: 'lg', block: true }),

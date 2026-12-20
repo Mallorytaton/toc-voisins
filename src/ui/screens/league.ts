@@ -16,7 +16,7 @@ import { soireeReminderHint } from '../push-offer';
 import { modeTicket } from './rules';
 import { savedRules } from '../../app/modes';
 import { type OpenTable, onTables, openTables } from '../../net/tables';
-import { tocSays } from '../mascot';
+import { billeDit } from '../compagnon';
 import { confirmSheet } from '../confirm';
 import { recapCard } from './recap';
 
@@ -438,7 +438,7 @@ function openChatSheet(l: League, me: string, onClose: () => void) {
           h('div', { class: 'bubble bubble--old ' + (mine ? 'bubble--me' : 'bubble--them') }, m.t),
           h('span', { class: 'lchat-msg__at' }, msgTime(m.at)));
       })
-      : [tocSays('Personne n’a encore écrit. Lance la discussion !', 'content')]));
+      : [billeDit('Personne n’a encore écrit. Lance la discussion !', 'content')]));
     const last = msgs[msgs.length - 1];
     if (last) markRead(l.code, last.at);
     requestAnimationFrame(() => { scroller.scrollTop = scroller.scrollHeight; });
@@ -725,7 +725,7 @@ export function leagueScreen(code: string): View {
     league = l;
     if (!l) {
       title.textContent = 'Bande introuvable';
-      top.replaceChildren(tocSays(`Aucune bande T-${code}. Vérifie le code.`, 'surpris'));
+      top.replaceChildren(billeDit(`Aucune bande T-${code}. Vérifie le code.`, 'panique'));
       hist.hidden = codeCard.hidden = invite.hidden = play.hidden = true;
       return;
     }
@@ -858,7 +858,7 @@ export function albumsScreen(showList = false): View {
           note(l));
       })
         : [h('div', { class: 'card alb-empty' },
-          tocSays('Une bande, c’est un groupe fixe et ses soirées : mêmes équipes à chaque partie, et les victoires s’additionnent.', 'content', 96),
+          billeDit('Une bande, c’est un groupe fixe et ses soirées : mêmes équipes à chaque partie, et les victoires s’additionnent.'),
           button('Créer une bande', 'primary', create, { size: 'md', block: true }))]));
   };
   const code = h('input', {

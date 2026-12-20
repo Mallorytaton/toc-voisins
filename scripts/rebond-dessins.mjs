@@ -1,17 +1,18 @@
 // Dessine les 11 cartes Rebondissement et leur dos avec les persos du jeu, et les range dans public/rendus.
 // Usage : node scripts/rebond-dessins.mjs [carte …]   (serveur `npx vite --port 5180` lancé avant)
 import { chromium } from '@playwright/test';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 const base = 'http://localhost:5180/toc-voisins/';
 const b = await chromium.launch(), p = await b.newPage({ viewport: { width: 1640, height: 1300 }, deviceScaleFactor: 2 });
 p.on('pageerror', (e) => console.log('erreur', String(e)));
 await p.route(/(googleapis\.com|firebasedatabase\.app|firebaseio\.com)/, (r) => r.abort());
 await p.route('**/vide.html', (r) => r.fulfill({ contentType: 'text/html', body: '<!doctype html><html><head><script type="module" src="/toc-voisins/@vite/client"></script></head><body></body></html>' }));
 await p.goto(base + 'vide.html');
-await p.evaluate(async (B) => {
+const bille = 'data:image/png;base64,' + readFileSync('blender/logo/bille.png').toString('base64');
+await p.evaluate(async ([B, bille]) => {
   await import(B + 'src/ui/kit/tokens.css'); await import(B + 'src/ui/kit/kit.css'); await import(B + 'src/ui/screens/game.css');
   for (const f of ['@fontsource/bangers', '@fontsource-variable/rubik']) { try { await import(B + 'node_modules/' + f + '/index.css'); } catch (e) { console.log(String(e)); } }
-  const { perso } = await import(B + 'src/ui/kit/perso.ts'), R = await import(B + 'src/ui/kit/recette.ts'), { mascot } = await import(B + 'src/ui/mascot.ts');
+  const { perso } = await import(B + 'src/ui/kit/perso.ts'), R = await import(B + 'src/ui/kit/recette.ts');
   const K = '#16131f', J = '#ffcf1f', RG = '#ff5433', BL = '#3b5bff', TQ = '#19c6a4', NU = '#241f63', VI = '#9b6bff', RO = '#ff8fc4', BO = '#f7b25d';
   const rec = (o) => { const r = { ...R.lire('tuque') }; for (const k of Object.keys(r)) r[k] = 0; for (const [k, v] of Object.entries(o)) r[k] = R.choix(k, v); return R.ecrire(r); };
   const G = { // la distribution
@@ -67,13 +68,13 @@ await p.evaluate(async (B) => {
   scene('arriere', TQ, rayons('', 70, 50) + trame(300, -90) + sol(214) + piste(256), [['chi', 160, 'panique', 246, 92, { o: 1, r: 12 }]], svg([0, 1, 2].map((i) => `<path d="M${196 - i * 56} 118l-44 44 44 44v-26h30v-36h-30z" fill="${i ? '#fff' : J}" opacity="${1 - i * 0.22}" stroke-width="6"/>`).join('')) + svg(`<path d="M412 122h44M420 148h50M412 174h40"/>`) + carte(384, 18, 12, '−8', '#e0331b', 76) + mot('Oups…', 24, 34, 52, -6));
   // 11. Trêve
   scene('treve', '#6fd0ff', rayons('', 50, 60, 0.35) + svg(`<path d="M30 84c-14 0-20-18-6-24 0-16 22-22 30-10 8-14 32-12 34 4 16-2 22 22 6 30z" fill="#fff" stroke-width="5"/><path d="M360 110c-12 0-18-16-6-22 0-14 20-20 27-9 7-12 29-10 31 4 14-2 20 20 5 27z" fill="#fff" stroke-width="5"/>`) + sol(270, '#5cc93b'), [['ange', 156, 'joie', 64, 126, { o: 1, r: 5 }], ['viking', 156, 'joie', 258, 124, { o: 1, r: -5 }]], svg(`<path d="M240 300V60" stroke-width="16"/><path d="M240 300V60" stroke="#c98342" stroke-width="7"/><path d="M244 44c34-18 56 14 100-4v76c-44 18-66-14-100 4z" fill="#fff" stroke-width="6"/><path d="M294 66c-8-14-28-4-20 12 4 8 20 20 20 20s16-12 20-20c8-16-12-26-20-12z" fill="${RG}" stroke-width="4"/>`));
-  // Le dos, et Toc
-  const d = el(`<div id="dos" style="position:relative;width:300px;height:430px;overflow:hidden;background:${NU};isolation:isolate">${rayons('', 50, 48, 0.1)}${trame(120, -80, 'rgba(255,255,255,.2)')}${trame(-90, 240, 'rgba(255,255,255,.2)')}<span style="position:absolute;left:34px;top:78px">${eclat(0, 0, 232, 232, J, 14)}</span></div>`);
-  const m = mascot('concentre', 176); m.style.cssText += ';position:absolute;left:62px;top:100px;z-index:2'; d.append(m);
+  // Le dos : la bille du logo
+  const d = el(`<div id="dos" style="position:relative;width:300px;height:430px;overflow:hidden;background:${NU};isolation:isolate">${rayons('', 50, 48, 0.1)}${trame(120, -80, 'rgba(255,255,255,.2)')}${trame(-90, 240, 'rgba(255,255,255,.2)')}<span style="position:absolute;left:10px;top:54px">${eclat(0, 0, 280, 280, J, 13)}</span></div>`);
+  d.insertAdjacentHTML('beforeend', `<img src="${bille}" style="position:absolute;left:79px;top:123px;width:142px;z-index:2;rotate:-8deg">`);
   d.insertAdjacentHTML('beforeend', `<span style="position:absolute;left:0;right:0;bottom:44px;text-align:center;z-index:3;font:400 37px/1 Bangers;letter-spacing:.03em;color:#fff;-webkit-text-stroke:7px ${K};paint-order:stroke fill;text-shadow:3px 4px 0 ${K};rotate:-4deg">Rebondissement !</span><i style="position:absolute;inset:12px;border:4px solid ${J};border-radius:16px"></i>`);
   document.body.append(d);
   await document.fonts.ready; await Promise.all(['400 40px Bangers', '800 20px "Rubik Variable"'].map((f) => document.fonts.load(f))); await new Promise((r) => setTimeout(r, 5000));
-}, base);
+}, [base, bille]);
 const cartes = ['cape', 'barrage', 'pickpocket', 'sosie', 'evasion', 'mains', 'boomerang', 'double', 'quart', 'arriere', 'treve', 'dos'];
 for (const id of process.argv[2] ? process.argv.slice(2) : cartes) {
   const png = (await p.locator('#' + id).screenshot()).toString('base64'), [w, ht] = id === 'dos' ? [420, 602] : [720, 510];

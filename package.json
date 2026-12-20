@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "icons": "node scripts/make-icons.mjs"
+    "icons": "npx tsx scripts/icones.ts"
   },
   "dependencies": {
     "@fontsource-variable/baloo-2": "^5.3.0",

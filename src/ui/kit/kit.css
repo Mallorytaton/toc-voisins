@@ -313,11 +313,9 @@
 .fit .screen { min-height: 0; max-width: none; margin: 0; overflow: hidden; }
 /* Éléments « fixes » de l'écran : rattachés à la scène (une scène transformée les contient). */
 .fit .tabbar, .fit .rank-me { width: calc(100% - 28px); }
-.mascot { display: inline-block; flex: none; line-height: 0; }
-.mascot > svg { width: 100%; height: 100%; display: block; overflow: visible; }
-.sheet > .mascot { align-self: center; margin: -8px 0 -4px; }
-.toc-says { display: flex; flex-direction: column; align-items: center; gap: 4px; padding-top: 8px; }
-.toc-says > .empty { margin: 0; }
+.sheet > .avatar { align-self: center; margin: 6px 0 2px; }
+.bille-dit { display: flex; flex-direction: column; align-items: center; gap: 4px; padding-top: 8px; }
+.bille-dit > .empty { margin: 0; }
 .scroll-y { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 /* Dans une zone qui défile, les cases gardent leur taille (sinon elles s'écrasent au lieu de défiler). */
 .scroll-y > * { flex-shrink: 0; }

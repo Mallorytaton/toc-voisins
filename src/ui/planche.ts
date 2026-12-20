@@ -6,7 +6,6 @@ import { h } from './dom';
 import { COL, type CharId, type ColorName } from './kit/data';
 import { portrait } from './kit/avatar3d';
 import { type Humeur, perso, persoSvg } from './kit/perso';
-import { type MascotMood, mascot, mascotSvg } from './mascot';
 
 export interface PlancheActor { char: CharId; color: ColorName; humeur: Humeur }
 export interface PlancheCase {
@@ -31,8 +30,8 @@ export interface Planche {
   /** Titre de l'histoire (« La vengeance de Frédo ») */
   story: string;
   cases: PlancheCase[];
-  /** La dernière case : la bille qui rentre, de la couleur du joueur qui finit */
-  fin: { cap: string; color: ColorName; toc: MascotMood };
+  /** La dernière case : le joueur qui rentre la dernière bille, et sa couleur dans la maison */
+  fin: { cap: string; par: PlancheActor };
   foot: string;
   reward?: { n: string; label: string };
   /** Message qui accompagne l'image partagée */
@@ -44,7 +43,7 @@ export interface Planche {
 
 const INK = '#16131f';
 const CASE_BG: [string, string][] = [['#3b5bff', 'blue'], ['#ffcf1f', 'yellow'], ['#ff8fc4', 'rose'], ['#19c6a4', 'teal'], ['#ff5433', 'coral']];
-const finBg = (p: Planche) => (p.fin.color === 'teal' ? '#3b5bff' : '#19c6a4');
+const finBg = (p: Planche) => (p.fin.par.color === 'teal' ? '#3b5bff' : '#19c6a4');
 /**
  * Le fond de chaque case : jamais la couleur d'un de ses personnages. Tant que c'est possible, les cases ont
  * toutes un fond différent, et celles qui touchent la case « Fin » ne reprennent pas le sien.
@@ -85,14 +84,14 @@ export function plancheEl(p: Planche): HTMLElement {
       h('span', { class: 'case__cap' }, c.cap),
       h('span', { class: 'case__fx' + (c.fx.length > 8 ? ' case__fx--long' : '') }, c.fx));
   });
-  const t = COL[p.fin.color];
+  const t = COL[p.fin.par.color];
   const fin = h('div', { class: 'case case--wide case--fin', style: { '--kc': finBg(p) } },
     h('i'),
     h('div', { class: 'case__lane', style: { '--d': t.d } },
       ...[0, 1, 2, 3].map(() => h('div', { class: 'bille', style: { '--c': t.c, '--d': t.d, '--s': '22' } }))),
     h('span', { class: 'case__tocword' }, 'Toc !'),
     h('span', { class: 'case__fin' }, 'Fin'),
-    h('span', { class: 'case__toc' }, mascot(p.fin.toc, 66, 'buste')),
+    h('span', { class: 'case__finit' }, perso(p.fin.par.char, p.fin.par.color, 58, p.fin.par.humeur)),
     h('span', { class: 'case__cap' }, p.fin.cap));
   return h('div', { class: 'planche' + (n < 2 ? ' planche--courte' : ''), role: 'img', 'aria-label': `La planche de la partie. ${p.story}. ${[...p.cases.map((c) => c.cap), p.fin.cap].join(' ')} ${p.foot}` },
     h('div', { class: 'planche__head' },
@@ -118,7 +117,7 @@ export function plancheDouble(p: Planche): HTMLElement {
     ...c.hits.slice(0, 2).map((x) => h('span', { class: 'case__who case__who--hit' }, perso(x.char, x.color, 46, x.humeur, { flip: true }))),
     h('span', { class: 'case__cap' }, c.cap),
     h('span', { class: 'case__fx' + (c.fx.length > 8 ? ' case__fx--long' : '') }, c.fx)));
-  const t = COL[p.fin.color];
+  const t = COL[p.fin.par.color];
   const rentre = h('div', { class: 'case case--rentre', style: { '--kc': finBg(p) } },
     h('i'),
     h('span', { class: 'case__cap' }, p.fin.cap),
@@ -311,7 +310,7 @@ export async function plancheImage(p: Planche): Promise<Blob | null> {
   }
 
   // La case « FIN »
-  const t = COL[p.fin.color];
+  const t = COL[p.fin.par.color];
   box(GX, gy, GW, FH, 14, finBg(p), 7);
   rays(GX, gy, GW, FH, 14, GX + GW / 2, gy + FH * 0.55);
   box(GX + 34, gy + FH - 122, 460, 92, 46, t.d, 7);
@@ -332,8 +331,7 @@ export async function plancheImage(p: Planche): Promise<Blob | null> {
     x.fill();
   }
   letter('Fin', GX + 540, gy + FH - 40, 92, { rot: -5 });
-  const toc = await loadSvg(mascotSvg(p.fin.toc, { viewBox: '70 14 400 400', ground: false, arms: false }), 400);
-  if (toc) x.drawImage(toc, GX + GW - 190, gy + FH - 184, 180, 180);
+  await actor(p.fin.par, GX + GW - 176, gy + FH - 160, 150);
   caption(p.fin.cap, GX + 14, gy + 14, GW - 230);
 
   text(p.foot.toUpperCase(), PX + 34, PY + PH - 24, `900 25px ${TXT}`, { max: PW - 68 });

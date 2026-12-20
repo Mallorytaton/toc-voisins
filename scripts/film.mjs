@@ -76,8 +76,8 @@ const tourner = async () => {
         try { if (c >= fin) { a.finish(); a.onfinish?.(new Event('finish')); passees.add(a); debuts.delete(a); } else a.currentTime = c; } catch { /* retirée entre-temps */ }
       }
       debuts.premier = true;
-      // Toc ne passe la tête qu'un instant (sa fin se perd parfois, l'image étant plus lente que l'horloge).
-      for (const e of document.querySelectorAll('.toc-peek')) { e.__ne ??= t; if (t - e.__ne > 1700) e.remove(); }
+      // La bille ne passe la tête qu'un instant (sa fin se perd parfois, l'image étant plus lente que l'horloge).
+      for (const e of document.querySelectorAll('.boum-peek')) { e.__ne ??= t; if (t - e.__ne > 1700) e.remove(); }
     };
     caler();
     window.__avancer = async (ms) => {

@@ -31,7 +31,6 @@ import { openModeSheet, openRulesSheet } from './rules';
 import { houseRules, modeName } from '../../app/modes';
 import { music, musicTension, sfx, soundSettings } from '../sound';
 import { type Haptic, canTick, haptic, tickUnder } from '../haptics';
-import { type MascotMood, mascot } from '../mascot';
 import { openTableSheet } from '../table-invite';
 import { allowLandscape } from '../orientation';
 import { type Pose, type Shape, closedFoldable, noteOpened, panes as foldPanes, pose as foldPose, shapeOf, viewSize, watchFold } from '../fold';
@@ -497,10 +496,12 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void; onRebuild?:
   const fxScreen = h('div', { class: 'fx-layer', style: { zIndex: 38 } });
   // Fin de partie serrée : le cadre de la case rougit et bat avec le cœur de la musique (sous le plateau, qui passe devant).
   stage.append(h('div', { class: 'g-tense', 'aria-hidden': 'true' }), fxScreen);
-  // BOUM : Toc surgit au bas du plateau, l'air ébahi.
-  const tocPeek = () => {
+  /** La bille d'une place, telle qu'elle est à cette table. */
+  const billeDe = (s: number, humeur: Humeur, size: number) => avatar(avEls[s].char, avEls[s].color, size, humeur);
+  // BOUM : ta bille surgit au bas du plateau. Elle jubile quand ton équipe frappe, elle panique quand tu es touché.
+  const coupDOeil = (s: number, humeur: Humeur) => {
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const el = h('div', { class: 'toc-peek', 'aria-hidden': 'true' }, mascot('surpris', 84, 'buste'));
+    const el = h('div', { class: 'boum-peek', 'aria-hidden': 'true' }, billeDe(s, humeur, 62));
     (fold ? stageTop : stage).append(el);
     const a = el.animate?.([
       { translate: '0 60px', opacity: 0 }, { translate: '0 0', opacity: 1, offset: 0.18 },
@@ -1073,13 +1074,13 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void; onRebuild?:
   const changeCard = tickUnder(h('button', { class: 'g-tip', type: 'button', hidden: true, onclick: () => { tap('touche'); clearSel(); render(); } }, 'Changer de carte'));
   const playBtn = tickUnder(button('Jouer !', 'primary', () => commit()));
   playBtn.classList.add('g-play');
-  // Initiation : Toc, la mascotte, remplace la bulle d'émotes et réagit à chaque leçon.
+  // Initiation : ta bille remplace le bouton des émotes et réagit à chaque leçon.
   const coach = h('div', { class: 'g-coach', 'aria-hidden': 'true' });
   let coachMood = '';
-  const setCoach = (m: MascotMood) => {
+  const setCoach = (m: Humeur) => {
     if (m === coachMood) return;
     coachMood = m;
-    coach.replaceChildren(mascot(m, 64, 'buste'));
+    coach.replaceChildren(billeDe(me, m, 54));
     coach.classList.remove('g-coach--pop');
     void coach.offsetWidth;
     coach.classList.add('g-coach--pop');
@@ -2044,7 +2045,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void; onRebuild?:
   document.addEventListener('pointerdown', closeJournalOutside, true);
 
   // ---------- Initiation : une leçon au moment où elle sert ----------
-  interface Lesson { id: string; mood: MascotMood; title: string; text: () => string; ranks: () => string[]; when: () => boolean }
+  interface Lesson { id: string; mood: Humeur; title: string; text: () => string; ranks: () => string[]; when: () => boolean }
   const reserve = () => view.pawns[me].some((pw) => pw.p < 0);
   const onTrack = () => view.pawns[me].filter((pw) => pw.p >= 0 && !inHome(N, pw.p)).length;
   const has = (r: string) => myHand().some((c) => rankOf(c) === r);
@@ -2060,12 +2061,12 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void; onRebuild?:
       text: () => 'L’As et le Roi sortent une bille de ta réserve sur ta case de départ. Touche l’As, puis Jouer.',
     },
     {
-      id: 'boum', mood: 'surpris', title: 'BOUM !', when: () => myTurn() && myMoves().some((m) => m.kind !== 'discard' && applyMove(view, m).lastCaptures.some((c) => teamOf(N, c.s) !== teamOf(N, me))),
+      id: 'boum', mood: 'panique', title: 'BOUM !', when: () => myTurn() && myMoves().some((m) => m.kind !== 'discard' && applyMove(view, m).lastCaptures.some((c) => teamOf(N, c.s) !== teamOf(N, me))),
       ranks: () => myMoves().filter((m) => m.kind !== 'discard' && applyMove(view, m).lastCaptures.some((c) => teamOf(N, c.s) !== teamOf(N, me))).map((m) => rankOf(m.card)),
       text: () => 'Une de tes cartes tombe pile sur une bille adverse : elle retourne dans sa réserve !',
     },
     {
-      id: 'maison', mood: 'vainqueur', title: 'Rentrer à la maison', when: () => myTurn() && myMoves().some((m) => m.kind !== 'discard' && applyMove(view, m).pawns[me].filter((pw) => inHome(N, pw.p)).length > homeBefore()),
+      id: 'maison', mood: 'joie', title: 'Rentrer à la maison', when: () => myTurn() && myMoves().some((m) => m.kind !== 'discard' && applyMove(view, m).pawns[me].filter((pw) => inHome(N, pw.p)).length > homeBefore()),
       ranks: () => myMoves().filter((m) => m.kind !== 'discard' && applyMove(view, m).pawns[me].filter((pw) => inHome(N, pw.p)).length > homeBefore()).map((m) => rankOf(m.card)),
       text: () => 'Au compte exact, ta bille entre dans ta maison. Les 4 rentrées, tu joues celles de ton partenaire.',
     },
@@ -2078,7 +2079,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void; onRebuild?:
       text: () => 'Le 4 fait reculer de 4 trous. Juste après ton départ, ça te rapproche de ta maison !',
     },
     {
-      id: 'valet', mood: 'surpris', title: 'Le Valet échange', ranks: () => ['J'], when: () => myTurn() && myMoves().some((m) => m.kind === 'swap'),
+      id: 'valet', mood: 'panique', title: 'Le Valet échange', ranks: () => ['J'], when: () => myTurn() && myMoves().some((m) => m.kind === 'swap'),
       text: () => 'Le Valet échange une de tes billes avec une autre bille du parcours, même adverse.',
     },
     {
@@ -2086,7 +2087,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void; onRebuild?:
       text: () => 'Les autres cartes avancent d’autant de trous : le 9 de 9, la Dame de 12.',
     },
     {
-      id: 'defausse', mood: 'surpris', title: 'Aucun coup possible', ranks: () => [], when: () => myTurn() && myMoves().every((m) => m.kind === 'discard'),
+      id: 'defausse', mood: 'panique', title: 'Aucun coup possible', ranks: () => [], when: () => myTurn() && myMoves().every((m) => m.kind === 'discard'),
       text: () => 'Aucune carte ne peut jouer : tu passes, et tu défausses.',
     },
   ];
@@ -3828,7 +3829,9 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void; onRebuild?:
         // (Après une crêpe, il attend un instant : on la voit d'abord.)
         setTimeout(() => { if (!disposed) boomFx((it) => fx('board', it), lookOfSeat(seat), x, y, tint(seat).c, { x: Math.min(290, Math.max(70, x)), y: Math.max(50, y - 34) }, eclats); }, crepe ? 190 : 0);
       }
-      tocPeek();
+      // Un écran de table n'a pas de joueur à lui : on y voit celui qui frappe.
+      if (watching) coupDOeil(seat, 'joie');
+      else coupDOeil(me, caps.some((v) => v.s === me) ? 'panique' : mine || seat === partner(N, me) ? 'joie' : 'content');
       if (!crepe) secouer();
       // Les persos réagissent : ceux qu'on renvoie sont sonnés, puis enragent ; celui qui frappe jubile.
       const hitSeats = [...new Set(caps.map((v) => v.s))];
@@ -4166,7 +4169,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void; onRebuild?:
       // Partie d'album : son épisode et son nom ; sinon, l'équipe gagnante.
       kicker: src.album ? `${src.album.episode ? `Épisode ${src.album.episode}` : 'Bande'} · ${src.album.title}` : `Équipe ${TEAM_NAMES[t]} · ${nameOf(t)} et ${nameOf(t + N / 2)}`,
       story, cases,
-      fin: { cap: sameHero ? '…et rentre sa dernière bille.' : `…et ${nameOf(last)} rentre la dernière bille.`, color: SEAT_COLORS[N][last], toc: won || watching ? 'vainqueur' : 'surpris' },
+      fin: { cap: sameHero ? '…et rentre sa dernière bille.' : `…et ${nameOf(last)} rentre la dernière bille.`, par: actor(last, 'joie') },
       foot: `${homes.join(' · ')} · ${boums} BOUM`,
       // Gains : seulement pour les parties en ligne (comme awardGame).
       reward: src.local || watching ? undefined : { n: won ? '+100' : '+20', label: 'pièces' },
@@ -4289,7 +4292,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void; onRebuild?:
   };
   const showEnd = (st: GameState) => {
     const won = watching || teamOf(N, me) === st.winner;
-    if (src.initiation) setCoach(won ? 'vainqueur' : 'surpris');
+    if (src.initiation) setCoach(won ? 'joie' : 'panique');
     sfx(won ? 'victoire' : 'defaite');
     tap(won ? 'victoire' : 'defaite');
     for (let k = 0; k < 3; k++) setTimeout(() => { if (!disposed) eclats.confettis(110 + k * 70, 170 + (k % 2) * 40, 22, { force: 280, ms: 1500 }); }, k * 220);
@@ -4319,8 +4322,8 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void; onRebuild?:
   if (view.phase !== 'deal') src.settled();
   if (src.initiation)
     openSheet(
-      mascot('content', 150),
-      h('span', { class: 'sheet__title' }, 'Salut, moi c’est Toc !'),
+      billeDe(me, 'joie', 120),
+      h('span', { class: 'sheet__title' }, 'Bienvenue à la table !'),
       h('span', { class: 'sheet__text' }, `Tu joues avec ${nameOf(partner(N, me))}, en face de toi, contre deux robots. Le but : faire le tour du plateau avec tes 4 billes et les rentrer dans ta maison avant l’autre équipe.`),
       h('span', { class: 'sheet__text' }, 'Pour cette partie d’initiation, je t’explique chaque carte au moment où elle sert, juste à côté de ta main.'),
       button('C’est parti !', 'primary', closeSheet, { size: 'md', block: true }));

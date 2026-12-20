@@ -28,17 +28,15 @@
 .is-wide .new-league__players { grid-area: players; }
 .is-wide .new-league > .btn { grid-area: go; align-self: end; }
 .is-wide .new-league > .spacer { display: none; }
-/* La couverture : rayons plein cadre, le titre dans son étoile, Toc et la bande */
+/* La couverture : rayons plein cadre, le titre dans son étoile, et la bande */
 .splash > .rays { --rx: 50%; --ry: 46%; inset: -60px; z-index: -1; }
 .splash__hero { margin-top: clamp(44px, 9vh, 96px); display: flex; flex-direction: column; align-items: center; gap: 10px; align-self: stretch; }
 .splash__kicker { rotate: -3deg; letter-spacing: .14em; }
-.logo { position: relative; width: 300px; height: 176px; display: grid; place-items: center; margin: 2px 0 -2px; }
-.logo > i { position: absolute; }
-.logo > span { position: relative; padding: 14px 8px 0 0; font: 400 118px/1 var(--fx); letter-spacing: .03em; color: #fff; text-shadow: -4px -4px 0 var(--ink), 4px -4px 0 var(--ink), -4px 4px 0 var(--ink), 4px 4px 0 var(--ink), 0 -4px 0 var(--ink), 0 4px 0 var(--ink), -4px 0 0 var(--ink), 4px 0 0 var(--ink), 8px 10px 0 var(--ink); rotate: -6deg; white-space: nowrap; }
+.logo { display: block; flex: none; margin: 2px 0 -2px; }
 .splash__tagline { max-width: 300px; padding: 9px 14px 8px; border: 3px solid var(--ink); border-radius: 8px; background: #fff; box-shadow: 4px 5px 0 var(--ink); font: 800 16px/1.3 var(--text); text-align: center; text-wrap: balance; rotate: 1.5deg; }
 .splash__cast { position: relative; width: 320px; height: 196px; margin-top: 8px; }
 .splash__extra { position: absolute; animation: tocFloat 3.2s ease-in-out infinite; filter: drop-shadow(4px 5px 0 rgba(22, 19, 31, .28)); }
-.splash__toc { position: absolute; left: 50%; top: 10px; margin-left: -88px; animation: tocBob 2.6s ease-in-out infinite; transform-origin: 50% 100%; }
+.splash__centre { position: absolute; left: 50%; top: 10px; margin-left: -75px; animation: tocBob 2.6s ease-in-out infinite; transform-origin: 50% 100%; }
 .splash__actions { width: 100%; display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
 .splash__actions > .btn--text { align-self: center; }
 /* ---- La présentation : trois cases ---- */
@@ -168,13 +166,13 @@ button.tokens { cursor: pointer; color: var(--ink); }
 .une-go > small { font: 800 11px/1 var(--text); color: var(--ink-2); }
 .une-go--hot { background: var(--jaune); }
 
-/* Toc raconte : la mascotte et sa bulle */
-.une-toc { display: flex; align-items: flex-start; gap: 12px; flex: none; }
-.une-toc > .mascot { flex: none; margin: 0 0 0 -2px; }
-.une-toc__bubble { position: relative; flex: 1; min-width: 0; margin-top: 6px; padding: 11px 14px 12px; border: 3px solid var(--ink); border-radius: 18px; background: #fff; color: var(--ink); box-shadow: 4px 5px 0 var(--ink); display: flex; flex-direction: column; gap: 5px; }
-.une-toc__bubble::before { content: ''; position: absolute; left: -9px; top: 34px; width: 12px; height: 12px; background: #fff; border-left: 3px solid var(--ink); border-bottom: 3px solid var(--ink); rotate: 45deg; }
-.une-toc__k { font: 900 10px/1 var(--text); letter-spacing: .1em; text-transform: uppercase; color: var(--rouge-txt); }
-.une-toc__t { font: 700 13.5px/1.3 var(--text); text-wrap: pretty; }
+/* Ta bille raconte : elle et sa bulle */
+.une-dit { display: flex; align-items: flex-start; gap: 12px; flex: none; }
+.une-dit > .avatar { flex: none; margin: 6px 0 0 -2px; }
+.une-dit__bubble { position: relative; flex: 1; min-width: 0; margin-top: 6px; padding: 11px 14px 12px; border: 3px solid var(--ink); border-radius: 18px; background: #fff; color: var(--ink); box-shadow: 4px 5px 0 var(--ink); display: flex; flex-direction: column; gap: 5px; }
+.une-dit__bubble::before { content: ''; position: absolute; left: -9px; top: 34px; width: 12px; height: 12px; background: #fff; border-left: 3px solid var(--ink); border-bottom: 3px solid var(--ink); rotate: 45deg; }
+.une-dit__k { font: 900 10px/1 var(--text); letter-spacing: .1em; text-transform: uppercase; color: var(--rouge-txt); }
+.une-dit__t { font: 700 13.5px/1.3 var(--text); text-wrap: pretty; }
 .stack { display: flex; }
 .stack > .avatar-ring { padding: 2px; }
 .stack > .avatar-ring + .avatar-ring { margin-left: -8px; }
@@ -412,7 +410,7 @@ button.aff-slot:focus-visible > .aff-name { outline: 3px solid var(--bleu); outl
 /* Amis : QR code et scanner */
 .qr { position: relative; flex: none; padding: 10px; border-radius: 22px; background: #fff; box-shadow: 0 5px 0 var(--clay-2); }
 .qr > svg { width: 100%; height: 100%; display: block; }
-.qr__toc { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: grid; place-items: center; padding: 3px; border-radius: 50%; background: #fff; }
+.qr__bille { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: grid; place-items: center; padding: 3px; border-radius: 50%; background: #fff; }
 .scan-btn { flex: none; width: 56px; height: 56px; color: var(--ink); }
 .cam-icon { display: grid; place-items: center; }
 .scan { position: fixed; inset: 0; z-index: 3000; background: #000; display: flex; flex-direction: column; justify-content: flex-end; }
@@ -855,7 +853,7 @@ button.rank-row { cursor: pointer; text-align: left; width: 100%; }
 .lchat-msg__who { font-weight: 900; color: var(--ink); }
 .ios-share { border: 2px solid var(--ink); box-shadow: none; }
 .empty { color: var(--on-app); font-weight: 800; }
-.card .empty, .sheet .empty, .toc-says > .empty { color: var(--ink-2); }
+.card .empty, .sheet .empty, .bille-dit > .empty { color: var(--ink-2); }
 /* Écran de table (tablette posée au milieu) : l'attente des joueurs */
 .table-wait__title { font: 400 48px/1 var(--fx); letter-spacing: .02em; color: #fff; text-shadow: var(--stroke-3), 5px 6px 0 var(--ink); rotate: -2deg; padding: 6px 8px 0; }
 .table-wait__text { padding: 10px 14px 9px; border: 3px solid var(--ink); border-radius: 8px; background: #fff; box-shadow: 4px 5px 0 var(--ink); color: var(--ink); font: 800 15px/1.4 var(--text); }
@@ -904,3 +902,6 @@ button.rank-row { cursor: pointer; text-align: left; width: 100%; }
 .is-wide .at > .at__choix { grid-area: choix; }
 .is-wide .at > .btn { grid-area: go; }
 @media (prefers-reduced-motion: reduce) { .at__astre, .at__heros > .perso, .at__bulle, .at__fond > .rays, .at__vue > .perso { animation: none; } }
+/* Le récap : les héros de la soirée, côte à côte */
+.recap__heros { display: flex; flex: none; padding: 8px 4px 0; }
+.recap__heros > * + * { margin-left: -14px; }

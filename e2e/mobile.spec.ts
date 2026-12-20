@@ -94,6 +94,17 @@ async function pose(page: Page, hand: string[], pawns: Record<string, number>, v
   await expect(page.locator('.g-hint b')).toHaveText('À toi, Frédo !', { timeout: 20_000 });
 }
 
+test('le logo et les icônes sont bien là, et c’est ta bille qui te parle à la une', async ({ page, request }) => {
+  for (const f of ['icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png', 'favicon.svg']) expect((await request.get('./' + f)).ok(), f).toBe(true);
+  await page.goto('./#/splash');
+  const logo = page.getByRole('img', { name: 'TOC' });
+  await expect(logo).toBeVisible();
+  await expect.poll(() => logo.evaluate((i) => (i as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  await page.addInitScript(() => localStorage.setItem('toc.profile', JSON.stringify({ nick: 'Frédo', char: 'lunettes', color: 'yellow', level: 1, xp: 0, tokens: 0 })));
+  await page.goto('./?demo#/accueil');
+  await expect(page.locator('.une-dit .perso')).toHaveAttribute('data-qui', /^lunettes\|yellow\|/);
+});
+
 test('premier lancement : splash, présentation, perso, accueil', async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto('./');

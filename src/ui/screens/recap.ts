@@ -1,10 +1,10 @@
 // Récap de la soirée dans la page du tournoi, et son image à partager (dessinée sur un canvas, sans service).
 import { type Recap, soireeRecap } from '../../app/recap';
-import type { League } from '../../net/league';
+import type { League, LeagueMember } from '../../net/league';
 import { h, toast } from '../dom';
 import { COL, SEAT_COLORS, TEAM_NAMES } from '../kit/data';
-import { button } from '../kit/kit';
-import { mascot, mascotSvg } from '../mascot';
+import { avatar, button } from '../kit/kit';
+import { portrait } from '../kit/avatar3d';
 
 const dayFmt = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'short' });
 const day = (t: number) => { const s = dayFmt.format(t); return s.charAt(0).toUpperCase() + s.slice(1); };
@@ -33,6 +33,13 @@ function texts(l: League, r: Recap): RecapText {
   return { headline, lines, sub };
 }
 
+/** Les héros de la soirée : les deux joueurs de l'équipe gagnante ; à égalité, un joueur de chaque équipe en tête. */
+function heros(l: League, r: Recap): LeagueMember[] {
+  const teams = l.n / 2, top = Math.max(...r.wins);
+  const tete = r.wins.flatMap((w, t) => (w === top ? [t] : []));
+  return (tete.length === 1 ? [tete[0], tete[0] + teams] : tete).map((s) => l.members[l.seats[s]]).filter((m): m is LeagueMember => !!m).slice(0, 3);
+}
+
 /** La carte « Le récap » du tournoi, ou null s'il n'y a pas eu de soirée ces 3 derniers jours. */
 export function recapCard(l: League): HTMLElement | null {
   const r = soireeRecap(l.games, l.n / 2, l.n);
@@ -41,7 +48,7 @@ export function recapCard(l: League): HTMLElement | null {
   return h('div', { class: 'hero hero--yellow recap' },
     h('span', { class: 'tag' }, `LE RÉCAP · ${day(r.end).toUpperCase()}`),
     h('div', { style: { display: 'flex', alignItems: 'center', gap: 12 } },
-      mascot('vainqueur', 72, 'buste'),
+      h('div', { class: 'recap__heros' }, ...heros(l, r).map((m) => avatar(m.char, m.color, 56, 'joie'))),
       h('div', { style: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 } },
         h('span', { class: 'recap__headline' }, t.headline),
         h('span', { class: 'recap__sub' }, t.sub))),
@@ -89,11 +96,12 @@ async function shareRecap(l: League, r: Recap) {
   center('SOIRÉE TOC', 170, `800 40px ${text}`, '#8a8398');
   center(l.name, 250, `800 72px ${display}`, '#2b2a3d');
   center(day(r.end), 310, `700 40px ${text}`, '#6b6880');
-  // Toc vainqueur
-  const img = new Image();
-  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(mascotSvg('vainqueur', { viewBox: '84 10 344 344', ground: false }));
-  await img.decode();
-  ctx.drawImage(img, W / 2 - 190, 340, 380, 380);
+  // Les héros de la soirée, côte à côte (le cadre d'un avatar déborde d'un tiers autour de sa bille)
+  const gens = heros(l, r), cote = 400, pas = 290;
+  for (const [i, m] of gens.entries()) {
+    const av = await portrait(m.char, m.color, 'joie', cote).catch(() => null);
+    if (av) ctx.drawImage(av, W / 2 + (i - (gens.length - 1) / 2) * pas - cote / 2, 330, cote, cote);
+  }
   center(t.headline, 800, `800 68px ${display}`, '#2b2a3d');
   center(t.sub, 860, `700 38px ${text}`, '#6b6880');
   // Les lignes du récap

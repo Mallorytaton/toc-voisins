@@ -53,7 +53,7 @@ export function carteRebond(c: CarteRebond, w = 300): HTMLElement {
       h('div', { class: 'rb-carte__haut' }, h('b', null, f.nom), h('span', null, x.quand[0], h('br'), x.quand[1])),
       dessin(c), h('h3', null, NOM_REBOND[c]), h('p', null, x.texte)));
 }
-/** Son dos : Toc masqué, « Rebondissement ! ». */
+/** Son dos : la bille du logo, « Rebondissement ! ». */
 export const dosRebond = (w = 300): HTMLElement =>
   h('div', { class: 'rb-dos', 'aria-hidden': 'true', style: { width: w, height: w * 1.433, backgroundImage: fondImage('rebond-dos'), '--e': String(w / 300) } });
 /** La petite carte à portée de pouce : son dessin, cerclé de la couleur de sa famille ('?' : son dos). */

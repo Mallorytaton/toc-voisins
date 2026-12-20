@@ -1,5 +1,5 @@
 // Les rivalités, tenues sur ce téléphone : qui a renvoyé tes billes à la réserve, et à qui tu l'as rendu.
-// Elles nourrissent l'« ennemi juré » de ta fiche de héros, le « Précédemment… » de l'affiche et ce que Toc raconte.
+// Elles nourrissent l'« ennemi juré » de ta fiche de héros, le « Précédemment… » de l'affiche et ce que ta bille raconte.
 // Rien ne part en ligne : c'est la mémoire de tes parties jouées sur cet appareil.
 import type { CharId, ColorName } from '../ui/kit/data';
 
