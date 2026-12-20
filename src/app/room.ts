@@ -1,7 +1,8 @@
 // Modèle de salle privée commun à la salle locale (démo) et à la salle en ligne (Firebase).
 import { DEMO, DEMO_GUESTS } from '../ui/demo';
 import { type CharId, type ColorName, SEAT_COLORS } from '../ui/kit/data';
-import { DEFAULT_VARIANTS, type Variants } from '../engine';
+import type { Variants } from '../engine';
+import { savedRules } from './modes';
 import { draftProfile } from './profile';
 import type { Look } from './shop';
 
@@ -30,6 +31,9 @@ export interface RoomSnapshot {
   variants: Variants;
   /** Partie à ton rythme : on attend les absents (plusieurs jours). */
   slow?: boolean;
+  /** Sur invitation : la table n'est pas annoncée à ta bande */
+  prive?: boolean;
+  createdAt?: number;
   /** Partie de tournoi : son code, et le membre attendu à chaque place ('' si aucun). */
   league?: string;
   reserved?: string[];
@@ -51,6 +55,8 @@ export interface Room {
   setVariants?(v: Variants): void;
   /** L'hôte choisit le rythme (en ligne seulement) : en direct ou à ton rythme. */
   setSlow?(on: boolean): void;
+  /** L'hôte annonce sa table à la bande, ou la garde sur invitation (en ligne seulement). */
+  setPrive?(on: boolean): void;
   /** L'hôte supprime la salle (en ligne seulement). */
   remove?(): Promise<void>;
   leave(): void;
@@ -75,7 +81,7 @@ export class LocalRoom implements Room {
     const p = draftProfile();
     const seats: (RoomPlayer | null)[] = Array(n).fill(null);
     seats[0] = { name: p.nick || 'Toi', char: p.char, color: p.color, host: true, look: p.look };
-    this.s = { code, n, seats, mySeat: 0, status: 'waiting', variants: { ...DEFAULT_VARIANTS } };
+    this.s = { code, n, seats, mySeat: 0, status: 'waiting', variants: savedRules() };
     if (DEMO) {
       // Ordre d'arrivée de la maquette : le partenaire d'abord, puis les adversaires.
       const order = n === 4 ? [2, 3, 1] : [3, 4, 1, 5, 2];

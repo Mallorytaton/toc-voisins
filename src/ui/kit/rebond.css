@@ -28,9 +28,4 @@
 .rb-regles ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 7px; font: 600 13.5px/1.38 var(--text); }
 .rb-regles li { display: flex; gap: 10px; }
 .rb-regles li::before { content: ''; flex: none; width: 11px; height: 11px; margin-top: 4px; box-sizing: border-box; border: 2.5px solid var(--ink); border-radius: 50%; background: var(--p); }
-/* L'interrupteur de la variante, en tête des règles de la salle : Toc masqué annonce la couleur */
-.variant.variant--rebond { position: relative; background: var(--nuit); color: #fff; overflow: hidden; padding: 10px 12px 10px 70px; min-height: 74px; }
-.variant--rebond > .rb-dos { position: absolute; left: 10px; top: 8px; rotate: -6deg; }
-.variant.variant--rebond .variant__text > b { font: 400 22px/1 var(--fx); letter-spacing: .03em; color: var(--jaune); }
-.variant.variant--rebond .variant__text > span { color: #fff; }
 .rb-voir { align-self: flex-start; margin: -2px 0 2px; padding: 4px 2px; border: none; background: none; cursor: pointer; font: 800 13px/1 var(--text); color: var(--rouge-txt); text-decoration: underline; text-underline-offset: 3px; }

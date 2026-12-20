@@ -26,7 +26,6 @@
 .is-wide .new-league__desc { grid-area: desc; }
 .is-wide .new-league__name { grid-area: name; }
 .is-wide .new-league__players { grid-area: players; }
-.is-wide .new-league > .variants-card { grid-area: rules; align-self: start; }
 .is-wide .new-league > .btn { grid-area: go; align-self: end; }
 .is-wide .new-league > .spacer { display: none; }
 /* La couverture : rayons plein cadre, le titre dans son étoile, Toc et la bande */
@@ -284,7 +283,6 @@ button.aff-slot:focus-visible > .aff-name { outline: 3px solid var(--bleu); outl
 .aff-go--off { background: var(--disabled); color: var(--ink-2); text-shadow: none; font-size: 25px; cursor: default; }
 .aff-mini { align-self: center; flex: none; height: 40px; margin-bottom: 10px; padding: 1px 16px 0; border: 3px solid var(--ink); border-radius: 13px; background: #fff; color: var(--ink); box-shadow: 0 4px 0 var(--ink); font: 900 13.5px/1 var(--text); cursor: pointer; transition: transform .08s, box-shadow .08s; }
 .aff-mini:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
-.aff-link { align-self: center; flex: none; height: 44px; margin-top: 5px; padding: 0 12px; border: none; background: none; color: var(--bas, #fff); font: 800 12.5px/1 var(--text); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .affiche > .count-overlay { left: -1000px; right: -1000px; }
 .status-line { text-align: center; font: 700 14px var(--text); color: var(--ink-2); }
 /* Le compte à rebours : pleine page bleue, le chiffre dans une étoile */

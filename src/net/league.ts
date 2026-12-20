@@ -33,6 +33,8 @@ export interface LeagueGame {
   exits: number[];
   /** Partie jouée hors de l'app, validée par tous les joueurs */
   offline: boolean;
+  /** Les règles de cet épisode (absentes des plus anciens) */
+  variants?: Variants;
 }
 
 export type Vote = 'oui' | 'non';
@@ -49,6 +51,7 @@ export interface OfflineClaim {
 }
 
 export interface GameExtras {
+  variants: Variants;
   duration: number;
   captures: number[];
   exits: number[];
@@ -66,7 +69,7 @@ export interface League {
   wins: number[];
   /** Parties, de la plus récente à la plus ancienne */
   games: LeagueGame[];
-  /** Règles de toutes les parties du tournoi */
+  /** Règles choisies à la création ; chaque épisode peut en changer (voir nextRules) */
   variants: Variants;
   /** Prochaine soirée prévue (null s'il n'y en a pas, ou si elle est passée) */
   soiree: Soiree | null;
@@ -97,10 +100,11 @@ const me = (): LeagueMember => {
 function normalize(code: string, raw: Record<string, unknown> | null): League | null {
   if (!raw?.name) return null;
   const n = (raw.n as number) === 6 ? 6 : 4;
-  const games = Object.entries((raw.games ?? {}) as Record<string, { winner: number; at: number; duration?: number; captures?: unknown; exits?: unknown; offline?: boolean }>)
+  const games = Object.entries((raw.games ?? {}) as Record<string, { winner: number; at: number; duration?: number; captures?: unknown; exits?: unknown; offline?: boolean; variants?: Partial<Variants> }>)
     .map(([key, g]) => ({
       key, winner: g.winner, at: g.at ?? 0, duration: g.duration ?? 0,
       captures: arr<number>(g.captures, n, () => 0), exits: arr<number>(g.exits, n, () => 0), offline: !!g.offline,
+      ...(g.variants ? { variants: { ...DEFAULT_VARIANTS, ...g.variants } } : {}),
     }))
     .sort((a, b) => b.at - a.at);
   return {
@@ -218,21 +222,21 @@ export async function createLeague(name: string, n: 4 | 6, variants: Variants = 
   const uid = await ensureAuth();
   for (let k = 0; k < 20; k++) {
     const code = String(1000 + Math.floor(cryptoRng() * 9000));
-    const res = await runTransaction(node('leagues', code, 'name'), (cur) => (cur ? undefined : name.trim().slice(0, 30) || 'Notre tournoi'));
+    const res = await runTransaction(node('leagues', code, 'name'), (cur) => (cur ? undefined : name.trim().slice(0, 30) || 'Notre bande'));
     if (!res.committed) continue;
     await update(node('leagues', code), { n, host: uid, createdAt: serverTimestamp(), variants, [`members/${uid}`]: me(), 'seats/0': uid });
     await set(node('myLeagues', uid, code), true);
     return code;
   }
-  throw new Error('Impossible de créer le tournoi, réessaie.');
+  throw new Error('Impossible de créer la bande, réessaie.');
 }
 
 /** Prend une place libre (rejoindre le tournoi, ou changer de place tant qu'il n'est pas complet). */
 export async function takeLeagueSeat(code: string, seat: number) {
   const uid = await ensureAuth();
   const l = normalize(code, (await get(node('leagues', code))).val());
-  if (!l) throw new Error('Ce tournoi n’existe plus.');
-  if (l.seats.every(Boolean) && !l.seats.includes(uid)) throw new Error('Ce tournoi est complet.');
+  if (!l) throw new Error('Cette bande n’existe plus.');
+  if (l.seats.every(Boolean) && !l.seats.includes(uid)) throw new Error('Cette bande est complète.');
   await set(node('leagues', code, 'members', uid), me());
   const res = await runTransaction(node('leagues', code, 'seats', seat), (cur) => (cur ? undefined : uid));
   if (!res.committed) throw new Error('Cette place vient d’être prise.');
@@ -352,25 +356,23 @@ export async function recordLeagueGame(code: string, key: string, winner: number
   await runTransaction(node('leagues', code, 'wins', winner), (cur) => (Number(cur) || 0) + 1);
 }
 
-/** Une partie lancée par un membre est proposée aux autres pendant 2 h. */
-const LIVE_MS = 2 * 3_600_000;
-
-/** La partie lancée par un autre membre et qu'on peut rejoindre (la plus récente), ou null. */
-export function liveGame(l: League, me: string): { code: string; by: string } | null {
-  const now = Date.now();
-  const live = Object.entries(l.members)
-    .filter(([u, m]) => u !== me && m.room?.code && now - (m.room.at ?? 0) < LIVE_MS)
-    .sort((a, b) => (b[1].room!.at ?? 0) - (a[1].room!.at ?? 0))[0];
-  return live ? { code: live[1].room!.code, by: live[1].name } : null;
+const RULES_KEY = (code: string) => 'toc.regles.album.' + code;
+/** Les règles du prochain épisode : celles qu'on vient de choisir sur ce téléphone, sinon celles du dernier épisode, sinon celles de l'album. */
+export function nextRules(l: League): Variants {
+  try {
+    const mine = JSON.parse(localStorage.getItem(RULES_KEY(l.code)) ?? 'null') as { v: Partial<Variants>; after: number } | null;
+    // Un choix ne vaut que pour l'épisode qu'il prépare : un épisode joué depuis (ailleurs, avec d'autres règles) l'efface.
+    if (mine && mine.after === l.games.length) return { ...DEFAULT_VARIANTS, ...mine.v };
+  } catch { /* sans stockage */ }
+  return l.games.find((g) => g.variants)?.variants ?? l.variants;
+}
+export function setNextRules(l: League, v: Variants) {
+  try { localStorage.setItem(RULES_KEY(l.code), JSON.stringify({ v, after: l.games.length })); } catch { /* sans stockage */ }
 }
 
-/**
- * Partie de tournoi lancée : elle est notée dans sa fiche de membre (les autres la voient dans l'app, sans lien)
- * et les autres membres reçoivent une notification (amis ou non).
- */
-export async function announceLeagueGame(league: string, room: string, to: string[]) {
+/** Partie de tournoi lancée : elle est notée dans sa fiche de membre (les autres la voient dans l'app, sans lien). */
+export async function announceLeagueGame(league: string, room: string) {
   const me = await ensureAuth();
   await set(node('leagues', league, 'members', me, 'room'), { code: room, at: serverTimestamp() });
-  notifyPlayers(to, 'leagueGame', { code: room });
 }
 

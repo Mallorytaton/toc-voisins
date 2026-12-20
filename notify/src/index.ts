@@ -188,7 +188,7 @@ async function notify(env: Env, db: Db, me: string, b: Record<string, unknown>) 
     await env.SUBS.put(key, '1', { expirationTtl: 60 });
     allowed = (u) => !!lg.members?.[u];
     msg = {
-      title: `${name} lance une partie`, body: `${(lg.name ?? 'Votre tournoi').slice(0, 30)} : ta place t’attend. Touche pour la rejoindre.`,
+      title: `${name} lance une partie`, body: `${(lg.name ?? 'Votre bande').slice(0, 30)} : ta place t’attend. Touche pour la rejoindre.`,
       url: `${app}?g=${code}`, tag: `invite-${code}`, renotify: true, ttl: 3600, urgency: 'high',
     };
   } else if (kind === 'turn' || kind === 'nudge') {
@@ -214,7 +214,7 @@ async function notify(env: Env, db: Db, me: string, b: Record<string, unknown>) 
     if (!code) return { sent: 0 };
     const l = await db.get<League>(`leagues/${code}`);
     if (!l?.members?.[me]) return { sent: 0 };
-    const league = (l.name ?? 'votre tournoi').slice(0, 30);
+    const league = (l.name ?? 'votre bande').slice(0, 30);
     // Inviter dans un tournoi : un ami, pas encore membre ; sinon, entre membres du tournoi.
     allowed = kind === 'league' ? async (u) => (await db.get(`friends/${me}/${u}`)) === true : (u) => !!l.members?.[u];
     if (kind === 'leagueChat') {
@@ -223,7 +223,7 @@ async function notify(env: Env, db: Db, me: string, b: Record<string, unknown>) 
       msg = { title: league, body: `${name} : ${text}`, url: `${app}?t=${code}`, tag: `lchat-${code}`, renotify: true, ttl: 43_200, urgency: 'normal' };
     } else if (kind === 'league') {
       msg = {
-        title: `${name} t’invite dans un tournoi`, body: `Rejoins « ${league} » : mêmes équipes à chaque partie, et les victoires s’additionnent.`,
+        title: `${name} t’invite dans une bande`, body: `Rejoins « ${league} » : mêmes équipes à chaque partie, et les victoires s’additionnent.`,
         url: `${app}?t=${code}`, tag: `league-${code}`, renotify: true, ttl: 7 * 86_400, urgency: 'normal',
       };
     } else if (kind === 'soiree') {
@@ -349,7 +349,7 @@ async function remindSoirees(env: Env, db: Db) {
     const seats = Object.values(l.seats ?? {}).filter(Boolean);
     const rsvp = l.rsvp?.[s.id] ?? {};
     const name = (u: string) => l.members?.[u]?.name ?? '…';
-    const league = (l.name ?? 'votre tournoi').slice(0, 30);
+    const league = (l.name ?? 'votre bande').slice(0, 30);
     const where = s.place ? `, ${s.place.slice(0, 40)}` : '';
     const url = `${env.APP_URL}?t=${code}`;
     const coming = seats.filter((u) => rsvp[u] === 'oui' || rsvp[u] === 'peut');

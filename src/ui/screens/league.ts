@@ -1,7 +1,7 @@
 // Albums (les tournois) : la liste de tes albums, la création, et la page d'un album
 // (équipes fixes, victoires cumulées, soirées, épisodes).
 import {
-  type League, type OfflineClaim, type Rsvp, answerSoiree, cancelSoiree, claimApproved, createLeague, deleteLeague, dropOffline, liveGame,
+  type League, type OfflineClaim, type Rsvp, answerSoiree, cancelSoiree, claimApproved, createLeague, deleteLeague, dropOffline, nextRules, setNextRules,
   type LeagueMsg, leagueLink, leaveLeague, parseLeagueCode, proposeOffline, proposeSoiree, refusedBy, sendLeagueMsg, settleOffline, takeLeagueSeat,
   voteOffline, watchLeague, watchLeagueChat, watchMyLeagues,
 } from '../../net/league';
@@ -11,10 +11,11 @@ import { deNom, h, toast } from '../dom';
 import { COL, SEAT_COLORS, TEAM_BG, TEAM_NAMES } from '../kit/data';
 import { ICONS, avatar, avatarRing, backButton, button, duo, icon, segmented, tabbar } from '../kit/kit';
 import { ROUTES, go } from '../nav';
-import { savedMode } from './home';
+import { savedMode } from '../bande';
 import { soireeReminderHint } from '../push-offer';
-import { variantsCard } from './rules';
-import { DEFAULT_VARIANTS, type Variants } from '../../engine';
+import { modeTicket } from './rules';
+import { savedRules } from '../../app/modes';
+import { type OpenTable, onTables, openTables } from '../../net/tables';
 import { tocSays } from '../mascot';
 import { confirmSheet } from '../confirm';
 import { recapCard } from './recap';
@@ -68,7 +69,7 @@ function openSoireeSheet(code: string) {
   const wrap = h('div', { class: 'sheet-wrap', onclick: (e: Event) => { if (e.target === wrap) close(); } },
     h('div', { class: 'sheet', role: 'dialog', 'aria-label': 'Proposer une soirée' },
       h('span', { class: 'sheet__title' }, 'Proposer une soirée'),
-      h('span', { class: 'sheet__text' }, 'Les autres joueurs de l’album la verront et pourront répondre.'),
+      h('span', { class: 'sheet__text' }, 'Les autres joueurs de la bande la verront et pourront répondre.'),
       h('div', { style: { display: 'flex', gap: 8 } }, h('label', { style: { flex: 1.4, display: 'flex', flexDirection: 'column', gap: 6 } }, h('span', { class: 't-label' }, 'Date'), date),
         h('label', { style: { flex: 1, display: 'flex', flexDirection: 'column', gap: 6 } }, h('span', { class: 't-label' }, 'Heure'), time)),
       h('label', { style: { display: 'flex', flexDirection: 'column', gap: 6 } }, h('span', { class: 't-label' }, 'Lieu (facultatif)'), place),
@@ -100,7 +101,7 @@ function openSoireeDetails(l: League, me: string) {
     h('div', { class: 'sheet', role: 'dialog', 'aria-label': 'La prochaine soirée' },
       h('span', { class: 'sheet__title' }, soireeLabel(s.at)),
       h('span', { class: 'sheet__text', style: { marginBottom: 0 } },
-        [s.place, l.members[s.by] ? `Proposée par ${s.by === me ? 'toi' : l.members[s.by].name}` : ''].filter(Boolean).join(' · ') || 'La prochaine soirée de l’album.'),
+        [s.place, l.members[s.by] ? `Proposée par ${s.by === me ? 'toi' : l.members[s.by].name}` : ''].filter(Boolean).join(' · ') || 'La prochaine soirée de la bande.'),
       h('div', { class: 'soiree__list' }, ...people.map((u) => {
         const m = l.members[u];
         const [label, bg, fg] = PILLS[s.rsvp[u] ?? 'none'];
@@ -135,7 +136,7 @@ function soireeCard(l: League, me: string): HTMLElement {
       h('span', { class: 'soiree__k' }, 'Prochaine soirée'),
       h('span', { class: 'soiree__when' }, 'Rien de prévu'),
       member ? h('div', { class: 'soiree__btns' }, h('button', { class: 'soiree__btn soiree__btn--on', type: 'button', onclick: () => openSoireeSheet(l.code) }, 'Proposer une date'))
-        : h('span', { class: 'soiree__note' }, 'Les joueurs de l’album proposent la date.'));
+        : h('span', { class: 'soiree__note' }, 'Les joueurs de la bande proposent la date.'));
   const people = l.seats.filter(Boolean);
   const mine = s.rsvp[me];
   const coming = people.filter((u) => s.rsvp[u] === 'oui');
@@ -155,7 +156,7 @@ function soireeCard(l: League, me: string): HTMLElement {
       ? h('div', { class: 'soiree__btns', role: 'group', 'aria-label': 'Ta réponse' },
         h('button', { class: 'soiree__btn' + (mine !== 'non' ? ' soiree__btn--on' : ''), type: 'button', 'aria-pressed': String(mine === 'oui'), onclick: () => answer(l, me, 'oui') }, mine === 'oui' ? 'Je viens ✓' : 'Je viens'),
         h('button', { class: 'soiree__btn' + (mine === 'non' ? ' soiree__btn--on' : ''), type: 'button', 'aria-pressed': String(mine === 'non'), onclick: () => answer(l, me, 'non') }, 'Pas dispo'))
-      : h('span', { class: 'soiree__note' }, s.place || 'Soirée de l’album'),
+      : h('span', { class: 'soiree__note' }, s.place || 'Soirée de la bande'),
     h('button', { class: 'soiree__who', type: 'button', 'aria-label': `${coming.length} sur ${people.length} viennent : voir les réponses`, onclick: details },
       h('span', null, `${coming.length} sur ${people.length}`),
       h('span', { class: 'soiree__faces' }, ...coming.slice(0, 4).map((u) => avatar(l.members[u].char, l.members[u].color, 28)))));
@@ -303,7 +304,7 @@ function openOfflineSheet(l: League) {
   const wrap = h('div', { class: 'sheet-wrap', onclick: (e: Event) => { if (e.target === wrap) close(); } },
     h('div', { class: 'sheet', role: 'dialog', 'aria-label': 'Partie jouée hors de l’app' },
       h('span', { class: 'sheet__title' }, 'Partie hors de l’app'),
-      h('span', { class: 'sheet__text' }, 'Vous avez joué sur un vrai plateau ? La victoire comptera quand tous les joueurs de l’album l’auront acceptée.'),
+      h('span', { class: 'sheet__text' }, 'Vous avez joué sur un vrai plateau ? La victoire comptera quand tous les joueurs de la bande l’auront acceptée.'),
       h('span', { class: 't-label' }, 'Qui a gagné ?'),
       h('div', { style: { display: 'flex', flexDirection: 'column', gap: 8 } }, ...picks),
       h('label', { style: { display: 'flex', flexDirection: 'column', gap: 6 } }, h('span', { class: 't-label' }, 'Quel jour ?'), date),
@@ -355,11 +356,11 @@ const teamSeats = (n: number, t: number) => [t, t + n / 2];
 
 export function newLeagueScreen(): View {
   let n = savedMode();
-  let variants: Variants = { ...DEFAULT_VARIANTS };
-  const rules = variantsCard(() => variants, () => true, (v) => { variants = v; rules.refresh(); });
-  const name = h('input', { class: 'field field--big', placeholder: 'Ex. Les voisins du 12', 'aria-label': 'Nom de l’album', maxlength: 30, enterkeyhint: 'done' });
-  const create = button('Créer l’album', 'primary', async () => {
-    if (!navigator.onLine) return toast('Il faut du réseau pour créer un album.');
+  let variants = savedRules();
+  const rules = modeTicket(() => variants, () => true, (v) => { variants = v; rules.refresh(); }, { kicker: 'Pour le premier épisode' });
+  const name = h('input', { class: 'field field--big', placeholder: 'Ex. Les voisins du 12', 'aria-label': 'Nom de la bande', maxlength: 30, enterkeyhint: 'done' });
+  const create = button('Créer la bande', 'primary', async () => {
+    if (!navigator.onLine) return toast('Il faut du réseau pour créer une bande.');
     create.disabled = true;
     try {
       const code = await createLeague(name.value, n, variants);
@@ -373,10 +374,10 @@ export function newLeagueScreen(): View {
   const el = h('div', { class: 'screen new-league', 'data-wide': '', 'data-tone': 'turq', style: { gap: 16, paddingTop: 'calc(var(--safe-top) + 8px)' } },
     h('div', { class: 'screen__head' },
       backButton(() => go(ROUTES.albums)),
-      h('span', { class: 't-title', style: { paddingTop: 3 } }, 'Nouvel album')),
+      h('span', { class: 't-title', style: { paddingTop: 3 } }, 'Nouvelle bande')),
     h('p', { class: 't-body new-league__desc', style: { margin: 0 } },
       'Toujours les mêmes équipes, et les victoires s’additionnent de partie en partie. Idéal pour jouer entre voisins.'),
-    h('label', { class: 'new-league__name', style: { display: 'flex', flexDirection: 'column', gap: 8 } }, h('span', { class: 't-label' }, 'Nom de l’album'), name),
+    h('label', { class: 'new-league__name', style: { display: 'flex', flexDirection: 'column', gap: 8 } }, h('span', { class: 't-label' }, 'Nom de la bande'), name),
     h('div', { class: 'new-league__players', style: { display: 'flex', flexDirection: 'column', gap: 8 } }, h('span', { class: 't-label' }, 'Joueurs'),
       segmented<4 | 6>([{ value: 4, label: '4 joueurs', sub: '2 équipes de 2' }, { value: 6, label: '6 joueurs', sub: '3 équipes de 2' }], n, (v) => { n = v; })),
     rules.el,
@@ -444,7 +445,7 @@ function openChatSheet(l: League, me: string, onClose: () => void) {
   });
   const close = () => { stop(); wrap.remove(); onClose(); };
   const wrap = h('div', { class: 'sheet-wrap', onclick: (e: Event) => { if (e.target === wrap) close(); } },
-    h('div', { class: 'sheet', role: 'dialog', 'aria-label': 'Discussion de l’album' },
+    h('div', { class: 'sheet', role: 'dialog', 'aria-label': 'Discussion de la bande' },
       h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
         h('span', { class: 'sheet__title', style: { flex: 1, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, l.name),
         button('Fermer', 'text', close)),
@@ -463,16 +464,16 @@ function exitLinks(l: League, me: string): HTMLElement {
     seated && !(host && alone) && h('button', {
       class: 'link-btn link-btn--danger', type: 'button',
       onclick: () => confirmSheet(`Quitter « ${l.name} » ?`,
-        host ? 'Ta place se libère et un autre joueur devient le créateur de l’album. Les victoires de ton équipe restent.'
+        host ? 'Ta place se libère et un autre joueur devient le créateur de la bande. Les victoires de ton équipe restent.'
           : 'Ta place se libère pour quelqu’un d’autre. Les victoires de ton équipe restent.',
-        'Quitter l’album', async () => { await leaveLeague(l.code); go(ROUTES.home); toast('Tu as quitté l’album.'); }),
-    }, 'Quitter l’album'),
+        'Quitter la bande', async () => { await leaveLeague(l.code); go(ROUTES.home); toast('Tu as quitté la bande.'); }),
+    }, 'Quitter la bande'),
     host && h('button', {
       class: 'link-btn link-btn--danger', type: 'button',
       onclick: () => confirmSheet(`Supprimer « ${l.name} » ?`,
-        'L’album disparaît pour tout le monde : scores, historique des parties et prochaine soirée. C’est définitif.',
-        'Supprimer l’album', async () => { await deleteLeague(l.code); go(ROUTES.home); toast('Album supprimé.'); }),
-    }, 'Supprimer l’album'));
+        'La bande disparaît pour tout le monde : scores, historique des parties et prochaine soirée. C’est définitif.',
+        'Supprimer la bande', async () => { await deleteLeague(l.code); go(ROUTES.home); toast('Bande supprimée.'); }),
+    }, 'Supprimer la bande'));
 }
 
 /** « Inviter » : le lien à partager, ou directement un ami de l'app. */
@@ -503,15 +504,15 @@ function openInviteSheet(l: League) {
             h('span', { class: 'invite-row__name' }, f.name), h('span', { class: 'invite-row__status' }, f.status)),
           b);
       })
-      : [h('span', { class: 't-body' }, friends.length ? 'Tous tes amis sont déjà dans cet album.' : 'Ajoute des amis depuis l’onglet Ta bande : tu pourras les inviter d’ici.')]));
+      : [h('span', { class: 't-body' }, friends.length ? 'Tous tes amis sont déjà dans cette bande.' : 'Ajoute des amis depuis l’onglet Amis : tu pourras les inviter d’ici.')]));
   };
   draw([]);
   const stop = full ? () => {} : watchFriends(draw);
   const close = () => { stop(); wrap.remove(); };
   const wrap = h('div', { class: 'sheet-wrap', onclick: (e: Event) => { if (e.target === wrap) close(); } },
-    h('div', { class: 'sheet', role: 'dialog', 'aria-label': 'Inviter dans l’album' },
-      h('span', { class: 'sheet__title' }, 'Inviter dans l’album'),
-      h('span', { class: 'sheet__text' }, full ? 'L’album est complet : le lien permet seulement de le suivre.' : 'Envoie le lien à qui tu veux, ou invite directement un ami de l’app.'),
+    h('div', { class: 'sheet', role: 'dialog', 'aria-label': 'Inviter dans la bande' },
+      h('span', { class: 'sheet__title' }, 'Inviter dans la bande'),
+      h('span', { class: 'sheet__text' }, full ? 'La bande est complète : le lien permet seulement de la suivre.' : 'Envoie le lien à qui tu veux, ou invite directement un ami de l’app.'),
       button('Partager le lien', 'primary', () => shareLeague(l), { size: 'md', block: true }),
       !full && h('span', { class: 't-label' }, 'Tes amis'),
       !full && h('div', { class: 'scroll-y', style: { maxHeight: '40vh' } }, list),
@@ -521,7 +522,7 @@ function openInviteSheet(l: League) {
 
 async function shareLeague(l: League) {
   const url = leagueLink(l.code);
-  const text = `Rejoins l’album « ${l.name} » sur TOC (code T-${l.code})`;
+  const text = `Rejoins la bande « ${l.name} » sur TOC (code T-${l.code})`;
   try {
     if (navigator.share) return await navigator.share({ title: 'TOC', text, url });
     await navigator.clipboard.writeText(`${text} : ${url}`);
@@ -530,6 +531,9 @@ async function shareLeague(l: League) {
 }
 
 // ---------- L'album : sa page, et la liste de tes albums ----------
+
+/** La partie de cet album où l'on t'attend (elle se prépare, ou elle a commencé et ta place est gardée). */
+const tableOf = (l: League): OpenTable | undefined => openTables().find((t) => t.league === l.code);
 
 /** Toi, dans les données de l'album (un joueur fictif en démonstration). */
 const myUid = () => (DEMO ? DEMO_UID : currentUid());
@@ -544,7 +548,7 @@ function scoreCard(l: League, me: string): HTMLElement {
   const best = Math.max(...l.wins), leaders = l.wins.filter((w) => w === best).length;
   const state = (t: number) => ({ ahead: best > 0 && l.wins[t] === best && leaders === 1, behind: best > 0 && l.wins[t] < best });
   const score = (t: number) => h('b', { class: 'alb-score__n', style: { '--c': scoreInk(t) }, 'aria-label': `${TEAM_NAMES[t]} : ${l.wins[t]} victoire${l.wins[t] > 1 ? 's' : ''}` }, l.wins[t]);
-  const foot = h('span', { class: 'alb-score__foot' }, 'Victoires depuis le début de l’album');
+  const foot = h('span', { class: 'alb-score__foot' }, 'Victoires depuis le début de la bande');
   const label = !best ? 'Tout reste à écrire' : leaders > 1 ? 'Égalité' : 'En tête';
   if (half === 2) {
     // Ton équipe à gauche, l'autre à droite : les persos se font face, le plus grand au bord de la case.
@@ -672,8 +676,8 @@ function episodes(l: League, canDeclare: boolean): HTMLElement {
 }
 
 export function leagueScreen(code: string): View {
-  const kicker = h('span', { class: 'tag alb-kicker' }, 'Album');
-  const title = h('h1', { class: 'alb-title' }, 'Album');
+  const kicker = h('span', { class: 'tag alb-kicker' }, 'Bande');
+  const title = h('h1', { class: 'alb-title' }, 'Bande');
   const codeVal = h('span', { style: { font: '900 24px/1.05 var(--display)', letterSpacing: '.06em' } }, 'T-' + code);
   const top = h('div', { style: { display: 'flex', flexDirection: 'column', gap: 12 } });
   const soiree = h('div');
@@ -703,21 +707,25 @@ export function leagueScreen(code: string): View {
   const hist = h('div');
   // Déclaré avant la carte « Règles », qui lit l'album dès sa création.
   let league: League | null = null;
-  const rules = variantsCard(() => league?.variants ?? DEFAULT_VARIANTS, () => false, () => undefined);
+  // Le mode du prochain épisode : il se choisit ici, ou à table avant de lancer. Une table déjà ouverte montre le sien.
+  const rules = modeTicket(() => { const t = league && tableOf(league); return t ? t.variants : league ? nextRules(league) : savedRules(); },
+    () => !!league && league.seats.includes(myUid()) && !tableOf(league),
+    (v) => { if (league) setNextRules(league, v); rules.refresh(); },
+    { kicker: 'Prochain épisode en', who: () => (league && tableOf(league)?.host.name) || 'Celui qui lance la partie' });
   const status = h('span', { class: 'status-line' });
   const play = button('Jouer une partie', 'primary', () => undefined, { size: 'md', block: true });
-  const invite = h('button', { class: 'btn-round alb-invite', type: 'button', 'aria-label': 'Inviter dans l’album', onclick: () => league && openInviteSheet(league) }, icon(ICONS.invite, 20, 2.8));
+  const invite = h('button', { class: 'btn-round alb-invite', type: 'button', 'aria-label': 'Inviter dans la bande', onclick: () => league && openInviteSheet(league) }, icon(ICONS.invite, 20, 2.8));
   // Plusieurs albums, en créer un, en rejoindre un : la liste reste à un toucher, en bas de la page.
-  const allLink = h('button', { class: 'link-btn alb-all', type: 'button', onclick: () => go(ROUTES.albums + '?liste') }, 'Tous tes albums · créer ou rejoindre');
+  const allLink = h('button', { class: 'link-btn alb-all', type: 'button', onclick: () => go(ROUTES.albums + '?liste') }, 'Toutes tes bandes · créer ou rejoindre');
   const codeCard = h('div', { class: 'card alb-code' },
-    h('div', { style: { flex: 1, display: 'flex', flexDirection: 'column', gap: 2 } }, h('span', { class: 't-mini' }, 'Code de l’album'), codeVal),
+    h('div', { style: { flex: 1, display: 'flex', flexDirection: 'column', gap: 2 } }, h('span', { class: 't-mini' }, 'Code de la bande'), codeVal),
     button('Inviter', 'dark', () => league && openInviteSheet(league), { size: 'sm' }));
 
   const draw = (l: League | null) => {
     league = l;
     if (!l) {
-      title.textContent = 'Album introuvable';
-      top.replaceChildren(tocSays(`Aucun album T-${code}. Vérifie le code.`, 'surpris'));
+      title.textContent = 'Bande introuvable';
+      top.replaceChildren(tocSays(`Aucune bande T-${code}. Vérifie le code.`, 'surpris'));
       hist.hidden = codeCard.hidden = invite.hidden = play.hidden = true;
       return;
     }
@@ -727,7 +735,7 @@ export function leagueScreen(code: string): View {
     title.textContent = l.name;
     title.classList.toggle('alb-title--long', l.name.length > 17);
     title.classList.toggle('alb-title--xl', l.name.length > 23);
-    kicker.textContent = l.games.length ? `Album · ${l.games.length} épisode${l.games.length > 1 ? 's' : ''}` : `Album · ${l.n} joueurs`;
+    kicker.textContent = l.games.length ? `Bande · ${l.games.length} épisode${l.games.length > 1 ? 's' : ''}` : `Bande · ${l.n} joueurs`;
     // Album complet : le score en tête. Sinon, les équipes et leurs places à prendre.
     top.replaceChildren(...(full ? [scoreCard(l, me)] : Array.from({ length: l.n / 2 }, (_, t) => {
       const seats = teamSeats(l.n, t);
@@ -773,14 +781,15 @@ export function leagueScreen(code: string): View {
     hist.replaceChildren(episodes(l, seated && l.seats.filter(Boolean).length >= 2));
     const filled = l.seats.filter(Boolean).length;
     // Album complet et toi dedans : le bouton suffit, pas besoin d'une phrase de plus.
-    status.textContent = !full ? `${filled} / ${l.n} joueurs · partage le lien pour compléter` : seated ? '' : 'Cet album est complet.';
+    status.textContent = !full ? `${filled} / ${l.n} joueurs · partage le lien pour compléter` : seated ? '' : 'Cette bande est complète.';
     status.hidden = !status.textContent;
     play.hidden = !seated && full;
     play.disabled = !full || !seated;
     play.className = 'btn btn--md btn--block ' + (full && seated ? 'btn--primary' : 'btn--off');
     // Un autre membre a lancé une partie : on la rejoint (sa place est gardée), au lieu d'en créer une autre.
-    const live = seated ? liveGame(l, me) : null;
-    play.textContent = live ? `Rejoindre la partie ${deNom(live.by)}` : full ? `Jouer l’épisode ${l.games.length + 1}` : 'En attente des joueurs…';
+    const live = seated ? tableOf(l) : undefined, mine = live?.host.uid === me;
+    rules.el.hidden = !full || !seated;
+    play.textContent = live ? (live.status === 'playing' || mine ? 'Reprendre la partie' : `Rejoindre ${live.host.name}`) : full ? `Jouer l’épisode ${l.games.length + 1}` : 'En attente des joueurs…';
     play.onclick = () => go(live ? '/salle/' + live.code : `/salle/nouvelle?n=${l.n}&ligue=${code}`);
   };
 
@@ -797,18 +806,18 @@ export function leagueScreen(code: string): View {
       chat,
       stats,
       codeCard,
-      rules.el,
       exit,
       allLink),
     status,
+    rules.el,
     play,
     tabbar('albums'));
   if (DEMO) {
     draw(demoLeague());
     return { el, cleanup: () => {} };
   }
-  const stop = watchLeague(code, draw);
-  return { el, cleanup: () => { stop(); stopChat(); } };
+  const stop = watchLeague(code, draw), stopTables = onTables(() => { if (league) draw(league); });
+  return { el, cleanup: () => { stop(); stopTables(); stopChat(); } };
 }
 
 /** L'album de démonstration ; « ?demo=libre » lui retire un joueur pour montrer les places à prendre. */
@@ -826,8 +835,8 @@ export function albumsScreen(showList = false): View {
   const me = myUid();
   const list = h('div', { class: 'alb-list' });
   const note = (l: League) => {
-    const live = liveGame(l, me);
-    if (live) return h('span', { class: 'alb-cover__note alb-cover__note--live' }, `${live.by} lance une partie · touche pour rejoindre`);
+    const live = tableOf(l);
+    if (live) return h('span', { class: 'alb-cover__note alb-cover__note--live' }, live.status === 'playing' ? 'Partie en cours · touche pour reprendre' : `${live.host.name} t’attend à table · touche pour rejoindre`);
     if (l.seats.includes(me) && l.offline.some((o) => !o.votes[me] && !refusedBy(o).length))
       return h('span', { class: 'alb-cover__note alb-cover__note--live' }, 'Une partie hors app à valider');
     if (l.soiree) return h('span', { class: 'alb-cover__note' }, 'Soirée : ' + soireeLabel(l.soiree.at));
@@ -835,9 +844,9 @@ export function albumsScreen(showList = false): View {
   };
   const create = () => go('/tournoi/nouveau');
   const draw = (all: League[] | null) => {
-    list.replaceChildren(...(all === null ? [h('div', { class: 'card card--flat alb-eps__none' }, 'Les albums se jouent en ligne. Reviens quand tu es connecté.')]
+    list.replaceChildren(...(all === null ? [h('div', { class: 'card card--flat alb-eps__none' }, 'Les bandes se jouent en ligne. Reviens quand tu es connecté.')]
       : all.length ? all.map((l, i) => {
-        const live = liveGame(l, me);
+        const live = tableOf(l);
         const cast = l.seats.filter(Boolean).map((u) => l.members[u]).filter(Boolean);
         return h('button', { class: 'alb-cover', type: 'button', style: { '--c': COVER_BG[i % COVER_BG.length] }, onclick: () => go(live ? '/salle/' + live.code : '/tournoi/' + l.code) },
           h('i', { class: 'rays' }),
@@ -849,16 +858,16 @@ export function albumsScreen(showList = false): View {
           note(l));
       })
         : [h('div', { class: 'card alb-empty' },
-          tocSays('Un album, c’est ta bande et ses soirées : mêmes équipes à chaque partie, et les victoires s’additionnent.', 'content', 96),
-          button('Créer un album', 'primary', create, { size: 'md', block: true }))]));
+          tocSays('Une bande, c’est un groupe fixe et ses soirées : mêmes équipes à chaque partie, et les victoires s’additionnent.', 'content', 96),
+          button('Créer une bande', 'primary', create, { size: 'md', block: true }))]));
   };
   const code = h('input', {
-    class: 'field', placeholder: 'Code (ex. T-4821)', 'aria-label': 'Code d’album',
+    class: 'field', placeholder: 'Code (ex. T-4821)', 'aria-label': 'Code de bande',
     inputmode: 'text', autocapitalize: 'characters', enterkeyhint: 'go', style: { flex: 1, minWidth: 0 },
   }) as HTMLInputElement;
   const join = () => {
     const t = parseLeagueCode(code.value) ?? (/^\s*\d{4}\s*$/.test(code.value) ? code.value.trim() : null);
-    if (!t) return toast('Le code d’un album ressemble à T-4821');
+    if (!t) return toast('Le code d’une bande ressemble à T-4821');
     go('/tournoi/' + t);
   };
   code.addEventListener('keydown', (e) => e.key === 'Enter' && join());
@@ -876,14 +885,16 @@ export function albumsScreen(showList = false): View {
       }, 0);
     } else draw(all);
   };
-  const stop = DEMO ? (first([DEMO_LEAGUE]), () => {}) : navigator.onLine ? watchMyLeagues((all) => (got ? draw(all) : first(all))) : (draw(null), () => {});
+  let last: League[] = [];
+  const stop = DEMO ? (first([DEMO_LEAGUE]), () => {}) : navigator.onLine ? watchMyLeagues((all) => { last = all; if (got) draw(all); else first(all); }) : (draw(null), () => {});
+  const stopTables = onTables(() => { if (got && last.length) draw(last); });
   // Sans réponse du réseau au bout d'un instant, on montre de quoi créer ou rejoindre un album.
   const wait = !DEMO && navigator.onLine ? window.setTimeout(() => { if (!got) draw([]); }, 700) : 0;
   const el = h('div', { class: 'screen screen--tabs albums', 'data-fit': 'tabs', 'data-tone': 'turq', style: { gap: 10, paddingTop: 'calc(var(--safe-top) + 6px)' } },
-    h('div', { class: 'screen__head' }, h('span', { class: 't-screen', style: { marginRight: 'auto' } }, 'Tes albums'), button('Créer', 'dark', create, { size: 'xs' })),
+    h('div', { class: 'screen__head' }, h('span', { class: 't-screen', style: { marginRight: 'auto' } }, 'Tes bandes'), button('Créer', 'dark', create, { size: 'xs' })),
     h('div', { class: 'scroll-y', style: { display: 'flex', flexDirection: 'column', gap: 14, margin: '0 -20px', padding: '6px 20px 12px' } },
       list,
       h('div', { class: 'alb-join' }, code, button('Rejoindre', 'dark', join, { size: 'md' }))),
     tabbar('albums'));
-  return { el, cleanup: () => { clearTimeout(wait); stop(); } };
+  return { el, cleanup: () => { clearTimeout(wait); stop(); stopTables(); } };
 }

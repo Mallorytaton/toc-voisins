@@ -32,12 +32,9 @@ export async function table(browser: Browser, baseURL: string, o: { adverses?: b
   await expect(hote.page.getByText('Zoe')).toBeVisible({ timeout: 20_000 });
   if (o.adverses) f.ecrire([[`v2/rooms/${code}/seats/2`, null], [`v2/rooms/${code}/seats/1`, 'uid-Zoe']]);
   if (o.rebonds) {
-    await hote.page.locator('.aff-link').click();
-    await hote.page.locator('.variants-card:visible').first().click();
-    await hote.page.getByRole('switch', { name: /Rebondissements/ }).click();
-    await hote.page.getByRole('button', { name: 'Valider' }).click();
-    const fermer = hote.page.getByRole('button', { name: 'Fermer' });
-    if (await fermer.count()) await fermer.click();
+    await hote.page.locator('.ticket').click();
+    await hote.page.getByRole('radio', { name: 'Rebondissements' }).click();
+    await hote.page.getByRole('button', { name: 'C’est bon !' }).click();
   }
   await hote.page.getByRole('button', { name: 'Compléter avec des robots' }).click();
   await hote.page.getByRole('button', { name: 'Lancer la partie' }).click();

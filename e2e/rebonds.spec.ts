@@ -165,6 +165,29 @@ test('Boomerang : la bille qui frappe repart aussi, et la victime découvre une 
   expect(hote.erreurs.concat(ami.erreurs)).toEqual([]);
 });
 
+test('téléphone verrouillé pendant un Pickpocket : au retour, la loupe est rangée et la partie continue', async ({ browser, baseURL }) => {
+  const { f, code, hote, ami } = await partie(browser, baseURL!);
+  poser(f, code, { mains: { 0: ['6H0', '9S0'], 1: ['8H0', 'KD0'] }, billes: { '0.0': 4, '1.0': 30 }, tient: { 0: 'pickpocket' } });
+  await expect.poll(() => tenue(hote.page), { timeout: 10_000 }).toEqual(['pickpocket', '', '', '']);
+  // Zoé ne répond pas : la loupe de Fredo attend, jusqu'à l'annulation.
+  f.endormir(ami.ctx);
+  f.ecrire([[`v2/rooms/${code}/presence/uid-Zoe`, true]]);
+  await jouerCarte(hote.page);
+  await hote.page.locator('.rb-cible', { hasText: 'Zoe' }).click();
+  await hote.page.locator('.hand .pcard', { hasText: '9' }).click({ force: true });
+  await go(hote.page);
+  await expect(hote.page.locator('.game > .rb-loupe')).toHaveCount(1, { timeout: 15_000 });
+  // L'écran de Fredo s'éteint pendant ce temps, et l'échange se règle sans lui.
+  await hote.page.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); });
+  await expect.poll(() => lire(f, code).rebond.demande ?? '', { timeout: 25_000 }).toBe('');
+  await hote.page.waitForTimeout(600);
+  await hote.page.evaluate(() => { delete (document as unknown as { hidden?: boolean }).hidden; });
+  await reveiller(hote.page);
+  await expect(hote.page.locator('.rb-loupe, .rb-eventail, .rb-voile, .rb-fouillee')).toHaveCount(0, { timeout: 8000 });
+  await jouer(hote.page);
+  expect(hote.erreurs).toEqual([]);
+});
+
 test('chat ouvert : l’annonce d’une carte et la loupe du voleur ne passent jamais devant', async ({ browser, baseURL }) => {
   const { f, code, hote, ami } = await partie(browser, baseURL!);
   poser(f, code, { mains: { 0: ['6H0', '9S0'], 1: ['8H0', 'KD0'], 3: ['2C1', '3C1'] }, billes: { '0.0': 4, '1.0': 30 }, tient: { 0: 'pickpocket' } });

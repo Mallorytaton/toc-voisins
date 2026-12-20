@@ -9,25 +9,29 @@ import './ui/screens/screens.css';
 import { getProfile } from './app/profile';
 import { type GameSource, LocalGame } from './app/game-source';
 import { LocalRoom, type RoomSnapshot } from './app/room';
-import { RoomSession } from './net/session';
-import { announceLeagueGame, getLeagueOnce, recordLeagueGame } from './net/league';
+import { RoomSession, deleteRoom } from './net/session';
+import { type League, announceLeagueGame, getLeagueOnce, nextRules, recordLeagueGame } from './net/league';
 import { ensureAuth } from './net/firebase';
 import { type Recovered, inviteFriend, setInGame, startPresence, syncProfile, watchInvites } from './net/social';
+import { onTables, startTables, tablesToJoin, whenTables } from './net/tables';
+import { alreadyOpenScreen, announceTable, savedMode, seenTable, tellTable } from './ui/bande';
+import { savedRules } from './app/modes';
 import { DEMO } from './ui/demo';
 import { h, toast } from './ui/dom';
 import { fitScreen } from './ui/fit';
 import { pose, spread as doublePage, watchFold } from './ui/fold';
 import { blockZoom, lockPortrait } from './ui/orientation';
 import { maybeOfferInstall, watchInstall } from './ui/install';
-import { type Tab, button } from './ui/kit/kit';
+import { type Tab, button, setTabDot } from './ui/kit/kit';
 import { inPage, signets, spread } from './ui/album/spread';
 import { ROUTES, go, rememberLink } from './ui/nav';
 import { gameScreen } from './ui/screens/game';
 import './ui/screens/game.css';
 import './ui/screens/game-fold.css';
 import './ui/board/rebonds.css';
+import './ui/screens/bande.css';
 import './ui/album/album.css';
-import { homeScreen, savedMode } from './ui/screens/home';
+import { homeScreen } from './ui/screens/home';
 import { fondDe } from './ui/fond';
 import { atelierScreen } from './ui/screens/atelier';
 import { albumsScreen, leagueScreen, newLeagueScreen } from './ui/screens/league';
@@ -36,7 +40,7 @@ import { roomScreen } from './ui/screens/room';
 import { friendsScreen, rankingScreen } from './ui/screens/social';
 import { vitrineScreen } from './ui/screens/vitrine';
 import { maybeOfferPush } from './ui/push-offer';
-import { refreshPush } from './net/push';
+import { notifyPlayers, refreshPush } from './net/push';
 import { setBadge } from './net/badge';
 import { watchMyGames } from './net/slow';
 import { prechargerPartie } from './ui/rendus';
@@ -78,12 +82,22 @@ function startSocial() {
   refreshPush().catch((e) => console.warn('notifications', e));
   // Pastille de l'icône : les parties à ton rythme où c'est ton tour.
   watchMyGames((list) => void setBadge(list.filter((g) => g.status === 'mine').map((g) => g.code)));
+  // Une table s'ouvre dans ta bande : la une la met en avant ; ailleurs, sa pastille et un bandeau.
+  startTables();
+  onTables(() => {
+    const open = tablesToJoin();
+    setTabDot('home', open.length);
+    const here = location.hash.replace(/^#/, '').split('?')[0];
+    if (document.visibilityState === 'visible' && Object.values<string>(ROUTES).concat('/joueur', '/tournoi').some((r) => r !== '/' && r !== ROUTES.home && here.startsWith(r)))
+      for (const t of open.slice(0, 1)) if (!t.away) tellTable(t);
+  });
   watchInvites((inv) => {
+    if (!inv.league) seenTable(inv.code);
     const target = (inv.league ? '/tournoi/' : '/salle/') + inv.code;
     if (location.hash === '#' + target || location.hash === '#/partie') return;
     document.querySelector('.invite-banner')?.remove();
     const banner = h('div', { class: 'invite-banner', role: 'alert' },
-      h('span', null, inv.league ? `${inv.name} t’invite dans l’album « ${inv.league} » !` : `${inv.name} t’invite dans sa salle !`),
+      h('span', null, inv.league ? `${inv.name} t’invite dans la bande « ${inv.league} » !` : `${inv.name} t’invite dans sa salle !`),
       button(inv.league ? 'Voir' : 'Rejoindre', 'primary', () => { banner.remove(); go(target); }, { size: 'xs' }),
       h('button', { class: 'btn btn--text', type: 'button', 'aria-label': 'Fermer', onclick: () => banner.remove() }, '✕'));
     app.append(banner);
@@ -111,6 +125,8 @@ function startLocalGame(s: RoomSnapshot, initiation = false) {
 }
 
 const app = document.getElementById('app')!;
+/** Une feuille est ouverte : on ne redessine rien et on ne propose rien par-dessus. */
+const sheetOpen = () => !!app.querySelector('.sheet-wrap');
 let cleanup: (() => void) | null = null;
 
 type View = HTMLElement | { el: HTMLElement; cleanup: () => void };
@@ -228,9 +244,14 @@ function router() {
     // Hors ligne (ou en démo), la salle reste sur l'appareil, avec des robots.
     if (DEMO || !navigator.onLine) {
       const r = new LocalRoom(n, room[1] === 'nouvelle' ? undefined : room[1]);
+      // Contre des robots : rien à attendre, la partie commence.
+      if (params.has('robots')) {
+        r.fillBots();
+        return startLocalGame(r.snapshot());
+      }
       return setView(roomScreen(r, () => startLocalGame(r.snapshot()), { wide: doublePage() }));
     }
-    return void openOnlineRoom(room[1], n, params.get('ligue'));
+    return void openOnlineRoom(room[1], n, params.get('ligue'), params.get('invite')?.split(',').filter(Boolean) ?? [], params.has('autre'), params.has('robots'));
   }
   if (path === '/tournoi/nouveau') return setView(newLeagueScreen());
   if (path === '/boutique') return setView(shopScreen({ wide: doublePage() }));
@@ -246,7 +267,7 @@ function router() {
   }
   const lg = /^\/tournoi\/(\d{4})$/.exec(path);
   if (lg) {
-    if (!navigator.onLine) return message('Pas de réseau', 'Les albums se jouent en ligne. Réessaie quand tu es connecté.');
+    if (!navigator.onLine) return message('Pas de réseau', 'Les bandes se jouent en ligne. Réessaie quand tu es connecté.');
     // Double page : tes albums à gauche, celui-ci à droite.
     return doublePage() ? setAlbum('albums', albumsScreen(true), leagueScreen(lg[1])) : setView(leagueScreen(lg[1]));
   }
@@ -255,7 +276,14 @@ function router() {
     const game = currentGame;
     // Partie en ligne : on la retient pour pouvoir la reprendre si l'app est fermée.
     if (!game.local) try { localStorage.setItem('toc.lastRoom', game.code); } catch { /* sans stockage */ }
-    const v = gameScreen(game, { onQuit: () => {
+    const v = gameScreen(game, { onRebuild: () => {
+      // La revanche change de mode (avec ou sans Rebondissements) : l'écran de partie se refait, avec ou sans leur décor.
+      // L'ancien se range d'abord : en partant, il coupe la musique et n'écoute plus la partie, ce qui toucherait aussi le nouveau.
+      cleanup?.();
+      cleanup = null;
+      router();
+      if (!game.local) game.settled();
+    }, onQuit: () => {
       currentGame = null;
       quitSession();
       try { localStorage.removeItem('toc.lastRoom'); } catch { /* sans stockage */ }
@@ -276,13 +304,13 @@ function router() {
     case ROUTES.albums:
       // Double page : la liste à gauche ; à droite, de quoi commencer (un seul album : il s'ouvre aussitôt à droite).
       if (doublePage()) return setAlbum('albums', albumsScreen(params.has('liste')),
-        pickHint('Ton album s’ouvre ici', 'Touche un album, à gauche : son score, sa prochaine soirée et ses épisodes s’affichent sur cette page.', ['Créer un album', () => go('/tournoi/nouveau')]));
+        pickHint('Ta bande s’ouvre ici', 'Touche une bande, à gauche : son score, sa prochaine soirée et ses épisodes s’affichent sur cette page.', ['Créer une bande', () => go('/tournoi/nouveau')]));
       return setView(albumsScreen(params.has('liste')));
     case ROUTES.home:
       // Sur un téléphone, dans le navigateur : on propose d'installer l'app.
       // (seulement si on est encore sur l'accueil : jamais au milieu d'une salle ou d'une partie)
       // Sinon (installée, ou déjà proposé), on propose les notifications.
-      setTimeout(() => { if (location.hash.startsWith('#' + ROUTES.home) && !maybeOfferInstall()) maybeOfferPush(); }, 1500);
+      setTimeout(() => { if (location.hash.startsWith('#' + ROUTES.home) && !sheetOpen() && !maybeOfferInstall()) maybeOfferPush(); }, 1500);
       // Pliant ouvert, tablette : la une en double page.
       return setView(homeScreen({ wide: doublePage() }));
     default:
@@ -312,38 +340,88 @@ function onRoomGone(s: RoomSession) {
   };
 }
 
-/** Salle en ligne : création (« nouvelle ») ou arrivée par code. */
-async function openOnlineRoom(code: string, n: 4 | 6, ligue: string | null = null) {
+/** Les parties lancées par les membres d'un album, dans l'ordre où elles ont été annoncées (le même pour tous les téléphones). */
+const announced = (l: League) => Object.values(l.members).flatMap((m) => (m.room?.code ? [m.room] : [])).sort((a, b) => a.at - b.at || a.code.localeCompare(b.code)).map((r) => r.code);
+/** Seul à une table d'album alors qu'un autre membre avait annoncé la sienne avant : on le rejoint. */
+async function mergeEpisode(mine: RoomSession, league: string) {
+  const l = await getLeagueOnce(league).catch(() => null), first = l && await RoomSession.waitingFor(league, announced(l), true).catch(() => null);
+  if (!first || first === mine.code || currentSession !== mine) return;
+  const s = mine.snapshot();
+  if (s.status !== 'waiting' || s.seats.filter(Boolean).length > 1) return;
+  // (Elle s'efface pendant qu'on est encore dessus : rien à redessiner.)
+  mine.onGone = () => undefined;
+  go('/salle/' + first);
+  await deleteRoom(mine.code).catch(() => undefined);
+}
+
+/**
+ * Salle en ligne : création (« nouvelle ») ou arrivée par code. Toutes les façons d'ouvrir une table passent ici : si un ami
+ * attend déjà, on propose sa table d'abord (`autre` : le joueur a déjà répondu qu'il en veut une autre).
+ */
+async function openOnlineRoom(code: string, n: 4 | 6, ligue: string | null, invited: string[], autre: boolean, robots = false) {
   const hash = location.hash;
   if (currentSession?.code !== code) {
     quitSession();
+    // La salle n'est à nous qu'une fois affichée : d'ici là, on a pu revenir en arrière.
+    let room: RoomSession | null = null, announce = () => {};
     setView(h('div', { class: 'screen', style: { justifyContent: 'center', alignItems: 'center' } },
       h('span', { class: 't-body' }, code === 'nouvelle' ? 'On prépare ta salle…' : `Connexion à la salle TOC-${code}…`)));
     try {
-      if (code !== 'nouvelle') currentSession = await RoomSession.join(code);
+      if (code === 'nouvelle' && !ligue && !autre) {
+        await ensureAuth();
+        await whenTables();
+        if (location.hash !== hash) return;
+        const open = tablesToJoin(), suite = invited.length ? '&invite=' + invited.join(',') : '';
+        if (open.length) return setView(alreadyOpenScreen(open, (t) => go('/salle/' + t.code + suite.replace('&', '?')), () => go(`/salle/nouvelle?n=${n}&autre=1${suite}`)));
+      }
+      if (code !== 'nouvelle') room = await RoomSession.join(code);
       else if (ligue) {
         // Partie de tournoi : places fixes de chaque membre, invitation envoyée aux autres.
         const l = await getLeagueOnce(ligue);
-        if (!l) throw new Error('Cet album n’existe plus.');
-        currentSession = await RoomSession.create(l.n, l.variants, { league: l.code, title: l.name, reserved: l.seats });
-        const me = currentSession.uid;
-        // Les membres se connaissent : pas de lien à partager, la partie leur est annoncée (app et notification).
-        announceLeagueGame(l.code, currentSession.code, l.seats.filter((u) => u && u !== me)).catch((e) => console.warn('annonce', e));
-      } else currentSession = await RoomSession.create(n);
+        if (!l) throw new Error('Cette bande n’existe plus.');
+        // Un membre l'a déjà lancée (ou on l'avait ouverte soi-même) : on s'y assoit, au lieu d'en ouvrir une deuxième.
+        let waiting = await RoomSession.waitingFor(l.code, announced(l));
+        if (!waiting) {
+          const mine = await RoomSession.create(l.n, nextRules(l), { league: l.code, title: l.name, reserved: l.seats });
+          await announceLeagueGame(l.code, mine.code).catch((e) => console.warn('annonce', e));
+          // Deux membres l'ont lancée au même instant : chacun annonce la sienne avant de relire, donc celui qui l'annonce en second voit
+          // forcément l'autre. La première annoncée reste, la deuxième s'efface.
+          const l2 = await getLeagueOnce(l.code), first = l2 && await RoomSession.waitingFor(l.code, announced(l2), true);
+          if (first && first !== mine.code) {
+            mine.quit();
+            await deleteRoom(mine.code).catch(() => undefined);
+            waiting = first;
+          } else {
+            room = mine;
+            // Annoncées à la même milliseconde : on regarde une seconde fois, quand les deux se voient à coup sûr.
+            setTimeout(() => void mergeEpisode(mine, l.code), 1000);
+          }
+        }
+        if (waiting) room = await RoomSession.join(waiting);
+        if (!room) throw new Error('La partie n’a pas pu s’ouvrir. Réessaie.');
+        const r = room;
+        if (waiting) announce = () => { if (!r.isHost) toast(`${r.snapshot().seats.find((p) => p?.host)?.name ?? 'Quelqu’un'} avait déjà lancé l’épisode : te voilà à table.`, 2800); };
+        // Les membres de l'album, et eux seuls, sont prévenus (amis ou pas).
+        else announce = () => notifyPlayers(l.seats.filter((u) => u && u !== r.uid), 'leagueGame', { code: r.code });
+      } else {
+        const r = room = await RoomSession.create(n, savedRules(), undefined, robots);
+        // Contre des robots : personne n'est prévenu, et la partie part. Sinon, la table est ouverte : tous les amis le sont.
+        announce = robots ? () => { r.fillBots(); r.launch(); } : () => void announceTable(r.code, invited);
+      }
     } catch (e) {
       console.error(e);
       return message('Salle introuvable', e instanceof Error ? e.message : 'Vérifie ta connexion puis réessaie.');
     }
-    onRoomGone(currentSession);
-    if (location.hash !== hash) return;
+    // Reparti entre-temps : la place se libère, et personne n'est prévenu pour rien.
+    if (location.hash !== hash) return room.quit();
+    currentSession = room;
+    onRoomGone(room);
     // L'adresse montre le vrai code : on peut la partager ou y revenir.
-    if (code === 'nouvelle') {
-      history.replaceState(null, '', '#/salle/' + currentSession.code);
-      // « Inviter » depuis Amis : la salle est créée, l'ami reçoit l'invitation.
-      // (la une en double page en invite deux d'un coup : leurs identifiants, séparés par une virgule)
-      const invited = new URLSearchParams(hash.split('?')[1] ?? '').get('invite');
-      for (const friend of invited ? invited.split(',').filter(Boolean) : []) inviteFriend(friend, currentSession.code).catch((e) => console.warn('invitation', e));
-    }
+    if (code === 'nouvelle' || invited.length) history.replaceState(null, '', '#/salle/' + room.code);
+    announce();
+    // « Inviter » depuis Ta bande : une fois à table, l'ami reçoit l'invitation.
+    // (la une en double page en invite deux d'un coup : leurs identifiants, séparés par une virgule)
+    for (const friend of invited) inviteFriend(friend, room.code).catch((e) => console.warn('invitation', e));
   }
   const s = currentSession!;
   setView(roomScreen(s, async () => {
@@ -361,6 +439,7 @@ window.addEventListener('toc:progression', (e) => {
   const { xp, tokens } = (e as CustomEvent<Recovered>).detail;
   const parts = [xp > 0 && `${xp.toLocaleString('fr-FR')} XP`, tokens > 0 && `${tokens.toLocaleString('fr-FR')} pièces`].filter(Boolean);
   toast(`Progression retrouvée sur ton compte : ${parts.join(' et ')}.`, 4200);
-  if (location.hash.startsWith('#' + ROUTES.home)) router();
+  // (Pas sous le doigt : une feuille ouverte, « Nouvelle partie » par exemple, disparaîtrait avec l'écran.)
+  if (location.hash.startsWith('#' + ROUTES.home) && !sheetOpen()) router();
 });
 router();

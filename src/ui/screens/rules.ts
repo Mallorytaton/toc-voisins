@@ -1,74 +1,79 @@
-// Règles de la partie : les variantes proposées à la création d'une salle ou d'un tournoi.
-import { DEFAULT_VARIANTS, type Variants } from '../../engine';
+// Le mode de la partie (classique ou Rebondissements) et ses règles maison : le ticket qui l'annonce, la feuille où on le
+// change, et le rappel des règles du jeu.
+import type { Variants } from '../../engine';
+import { HOUSE_RULES, drawRules, houseRules, houseSummary, modeName, saveRules, withDefaults } from '../../app/modes';
 import { h } from '../dom';
 import { cardLook } from '../kit/data';
-import { button } from '../kit/kit';
-import { LES_ONZE, carteRebond, dosRebond, familleDe } from '../kit/rebond';
+import { ICONS, button, icon, playingCard } from '../kit/kit';
+import { LES_ONZE, carteRebond, familleDe, miniRebond } from '../kit/rebond';
 
-interface Option {
-  label: string;
-  desc: string;
-  get: (v: Variants) => boolean;
-  set: (v: Variants, on: boolean) => Variants;
+/** Un dé, pour tirer des règles au sort. */
+const DICE = 'M6.500 3.500h11a3 3 0 0 1 3 3v11a3 3 0 0 1-3 3h-11a3 3 0 0 1-3-3v-11a3 3 0 0 1 3-3z M8.300 8.300h.01 M15.700 8.300h.01 M12 12h.01 M8.300 15.700h.01 M15.700 15.700h.01';
+
+/** Un petit éventail de cartes, pour reconnaître le mode d'un coup d'œil. */
+function fan(rebond: boolean, w: number): HTMLElement {
+  const rots = [-13, 0, 13];
+  const cards = rebond
+    ? (['pickpocket', 'quart', 'cape'] as const).map((c) => miniRebond(c))
+    : ['7H0', 'AS0', 'JH0'].map((c) => playingCard(c));
+  return h('span', { class: 'mode-fan' + (rebond ? ' mode-fan--rebond' : ''), 'aria-hidden': 'true', style: { '--w': w + 'px' } },
+    ...cards.map((c, k) => h('i', { style: { '--k': k - 1, '--r': rots[k] + 'deg' } }, c)));
 }
 
-/** Chaque interrupteur s'écarte des règles de base quand il est activé (sauf la bille bloquante). */
-const OPTIONS: Option[] = [
-  { label: 'Le Roi avance aussi de 13', desc: 'En plus de sortir une bille.', get: (v) => v.kingThirteen, set: (v, on) => ({ ...v, kingThirteen: on }) },
-  { label: 'Le Valet avance de 11', desc: 'Au lieu d’échanger deux billes.', get: (v) => v.jackEleven, set: (v, on) => ({ ...v, jackEleven: on }) },
-  { label: 'Le 7 sur plus de deux billes', desc: 'Les 7 pas se partagent entre autant de billes qu’on veut.', get: (v) => v.sevenAnyPawns, set: (v, on) => ({ ...v, sevenAnyPawns: on }) },
-  { label: 'Le 7 prend les billes dépassées', desc: 'Chaque bille sautée retourne dans sa réserve.', get: (v) => !v.sevenNoPassCapture, set: (v, on) => ({ ...v, sevenNoPassCapture: !on }) },
-  { label: 'Jokers dans le paquet', desc: 'Deux jokers par paquet, qui remplacent n’importe quelle carte.', get: (v) => v.jokers > 0, set: (v, on) => ({ ...v, jokers: on ? 2 : 0 }) },
-  { label: 'Le 5 fait avancer un autre joueur', desc: 'On avance de 5 la bille de quelqu’un d’autre.', get: (v) => v.fiveOthers, set: (v, on) => ({ ...v, fiveOthers: on }) },
-  { label: 'Défausser une seule carte', desc: 'Sans coup possible, on jette une carte au lieu de toute sa main.', get: (v) => v.discardOne, set: (v, on) => ({ ...v, discardOne: on }) },
-  { label: 'Sortie de secours', desc: 'Après deux donnes passées sans bille sur le parcours ni carte pour sortir, on peut défausser deux cartes pour sortir une bille.', get: (v) => v.rescueExit, set: (v, on) => ({ ...v, rescueExit: on }) },
-  { label: 'Bille bloquante au départ', desc: 'Une bille qui vient de sortir ne peut être ni dépassée ni prise.', get: (v) => v.startBlocks, set: (v, on) => ({ ...v, startBlocks: on }) },
-];
-
-/** Les Rebondissements ont leur propre interrupteur, en tête des règles : ce sont des cartes en plus, pas un détail. */
-const REBONDS: Option = {
-  label: 'Rebondissements', desc: 'Un paquet de 14 cartes à part. Celui qui prend un BOUM en pioche une : de quoi se refaire, sans jamais offrir la partie.',
-  get: (v) => v.rebondissements, set: (v, on) => ({ ...v, rebondissements: on }),
-};
-
-/** Règles complètes (les vieilles parties n'ont pas toutes les clés). */
-export const withDefaults = (v?: Partial<Variants>): Variants => ({ ...DEFAULT_VARIANTS, ...v });
-
-/** « Règles classiques » ou « Règles classiques + 2 variantes ». */
-export function variantsSummary(v: Variants): string {
-  const n = OPTIONS.filter((o) => o.get(v) !== o.get(DEFAULT_VARIANTS)).length;
-  const plus = n ? ` + ${n} variante${n > 1 ? 's' : ''}` : '';
-  return (v.rebondissements ? 'Rebondissements' : 'Règles classiques') + plus;
+/** Les deux modes, en grandes cartes : on touche celui qu'on veut. */
+export function modePicker(get: () => Variants, set: (v: Variants) => void, editable = true): { el: HTMLElement; refresh: () => void } {
+  const MODES = [
+    { on: false, name: 'Classique', desc: 'Le TOC de toujours.' },
+    { on: true, name: 'Rebondissements', desc: 'Tu prends un BOUM ? Tu pioches une carte surprise.' },
+  ];
+  const btns = MODES.map((m) => h('button', {
+    class: 'mode' + (m.on ? ' mode--rebond' : ''), type: 'button', role: 'radio', 'aria-label': m.name, disabled: !editable,
+    onclick: () => { set({ ...get(), rebondissements: m.on }); refresh(); },
+  }, fan(m.on, 62), h('b', null, m.name), h('small', null, m.desc), h('span', { class: 'mode__ok', 'aria-hidden': 'true' }, icon(ICONS.check, 15, 4.4))));
+  const refresh = () => btns.forEach((b, k) => b.setAttribute('aria-checked', String(get().rebondissements === MODES[k].on)));
+  refresh();
+  return { el: h('div', { class: 'modes', role: 'radiogroup', 'aria-label': 'Mode de jeu' }, ...btns), refresh };
 }
 
-/** Rappel des règles de base, en tête de la feuille. */
-const BASE = 'As : sortir ou 1 · Roi : sortir · 4 : recule de 4, même pour ressortir de sa maison · 7 : une bille ou partagé entre deux, sans prendre les billes dépassées · Valet : échange avec une bille de ton équipe ou adverse · les autres cartes avancent de leur valeur.';
-
-/** Feuille « Règles de la partie ». editable = false : simple lecture (invités, tournoi). */
-export function openVariantsSheet(current: Variants, editable: boolean, onSave: (v: Variants) => void) {
+/**
+ * « On joue comment ? » : le mode, puis les règles maison. editable = false : simple lecture (les invités).
+ * who : qui choisit, pour le leur dire.
+ */
+export function openModeSheet(current: Variants, editable: boolean, onSave: (v: Variants) => void, who = 'L’hôte', o: { title?: string; text?: string; ok?: string } = {}) {
   let v = withDefaults(current);
-  const rows = h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6 } });
-  const draw = () => rows.replaceChildren(...[REBONDS, ...OPTIONS].flatMap((o) => {
-    const on = o.get(v), rebond = o === REBONDS;
-    const ligne = h('label', { class: 'variant' + (editable ? '' : ' variant--ro') + (rebond ? ' variant--rebond' : '') },
-      rebond ? dosRebond(40) : null,
-      h('span', { class: 'variant__text' }, h('b', null, o.label), h('span', null, o.desc)),
-      h('input', {
-        type: 'checkbox', class: 'switch', role: 'switch', checked: on, disabled: !editable,
-        onchange: (e: Event) => { v = o.set(v, (e.target as HTMLInputElement).checked); draw(); },
-      }));
-    return rebond ? [ligne, h('button', { class: 'rb-voir', type: 'button', onclick: openRebondsSheet }, 'Voir les 11 cartes')] : [ligne];
-  }));
+  const picker = modePicker(() => v, (x) => { v = x; draw(); }, editable);
+  const eleven = h('button', { class: 'rb-voir', type: 'button', onclick: openRebondsSheet }, 'Voir les 11 cartes');
+  const count = h('span', { class: 'maison__n', 'aria-live': 'polite' });
+  const groups = h('div', { class: 'maison__l' });
+  const dice = h('button', { class: 'maison__de', type: 'button', hidden: !editable, onclick: () => { v = drawRules(v); draw(); } }, icon(DICE, 19, 2.4), 'Tirer au sort');
+  const draw = () => {
+    const on = houseRules(v).length;
+    count.textContent = on ? `${on} activée${on > 1 ? 's' : ''}` : 'aucune';
+    eleven.hidden = !v.rebondissements;
+    // En lecture, on ne montre que ce qui change.
+    groups.replaceChildren(...HOUSE_RULES.flatMap((g) => {
+      const rules = editable ? g.rules : g.rules.filter((r) => r.get(v));
+      return rules.length ? [h('span', { class: 't-label maison__t' }, g.title), ...rules.map((r) => h('label', { class: 'variant' + (r.get(v) ? ' variant--on' : '') + (editable ? '' : ' variant--ro') },
+        h('span', { class: 'variant__text' }, h('b', null, r.label), h('span', null, r.desc)),
+        h('input', { type: 'checkbox', class: 'switch', role: 'switch', checked: r.get(v), disabled: !editable, hidden: !editable,
+          onchange: (e: Event) => { v = r.set(v, (e.target as HTMLInputElement).checked); draw(); } })))] : [];
+    }));
+  };
   draw();
   const close = () => wrap.remove();
+  const body = h('div', { class: 'scroll-y mode-corps' },
+    picker.el, eleven,
+    h('div', { class: 'maison' }, h('b', null, 'Règles maison'), count, dice),
+    editable ? h('span', { class: 'maison__s' }, 'Elles s’ajoutent au mode, quel qu’il soit.') : null,
+    groups,
+    h('button', { class: 'rb-voir', type: 'button', onclick: () => openRulesSheet(v) }, 'Relire les règles du TOC'));
   const wrap = h('div', { class: 'sheet-wrap', onclick: (e: Event) => { if (e.target === wrap) close(); } },
-    h('div', { class: 'sheet sheet--tall', role: 'dialog', 'aria-label': 'Règles de la partie' },
-      h('span', { class: 'sheet__title' }, 'Règles de la partie'),
-      h('span', { class: 'sheet__text', style: { marginBottom: 2 } }, BASE),
-      h('div', { class: 'scroll-y', style: { maxHeight: '46vh' } }, rows),
+    h('div', { class: 'sheet sheet--tall sheet--mode', role: 'dialog', 'aria-label': 'On joue comment ?' },
+      h('span', { class: 'sheet__title' }, o.title ?? (editable ? 'On joue comment ?' : 'Le mode de la partie')),
+      o.text ? h('span', { class: 'sheet__text' }, o.text) : editable ? null : h('span', { class: 'sheet__text' }, `${who} choisit le mode avant de lancer.`),
+      body,
       editable
-        ? [button('Valider', 'primary', () => { onSave(v); close(); }, { size: 'md', block: true }),
-          button('Revenir aux règles classiques', 'text', () => { v = { ...DEFAULT_VARIANTS }; draw(); })]
+        ? button(o.ok ?? 'C’est bon !', 'primary', () => { saveRules(v); onSave(v); close(); }, { size: 'md', block: true })
         : button('Fermer', 'white', close, { size: 'md', block: true })));
   (document.getElementById('app') ?? document.body).append(wrap);
 }
@@ -109,7 +114,7 @@ export function openRulesSheet(current: Variants) {
         h('span', { class: 'rule-card__badge', style: { background: c.bg, color: c.bc } }, c.badge),
         h('span', null, c.rule)));
   });
-  const active = OPTIONS.filter((o) => o.get(v) !== o.get(DEFAULT_VARIANTS));
+  const active = houseRules(v);
   const game = [
     'Le but : rentrer les 4 billes de chaque joueur de ton équipe dans sa maison, avant les autres équipes.',
     'Tes billes partent de ta réserve et sortent sur ton trou de départ (As ou Roi).',
@@ -129,25 +134,31 @@ export function openRulesSheet(current: Variants) {
         h('span', { class: 't-label' }, 'Le jeu'),
         h('ul', { class: 'rule-list' }, ...game.map((t) => h('li', null, t))),
         v.rebondissements ? button('Les cartes Rebondissement', 'yellow', openRebondsSheet, { size: 'sm', block: true }) : null,
-        h('span', { class: 't-label' }, 'Variantes de cette partie'),
-        active.length || v.rebondissements
-          ? h('ul', { class: 'rule-list' }, ...(v.rebondissements ? [REBONDS, ...active] : active).map((o) => h('li', null, h('b', null, o.label), ' : ', o.desc)))
-          : h('span', { class: 't-body' }, 'Aucune : on joue avec les règles classiques.')),
+        h('span', { class: 't-label' }, 'Règles maison de cette partie'),
+        active.length
+          ? h('ul', { class: 'rule-list' }, ...active.map((o) => h('li', null, h('b', null, o.label), ' : ', o.desc)))
+          : h('span', { class: 't-body' }, 'Aucune.')),
       button('Fermer', 'primary', close, { size: 'md', block: true })));
   (document.getElementById('app') ?? document.body).append(wrap);
 }
 
-/** Carte « Règles » (salle, création de tournoi) : résumé, et la feuille au toucher. */
-export function variantsCard(get: () => Variants, editable: () => boolean, onSave: (v: Variants) => void): { el: HTMLElement; refresh: () => void } {
-  const summary = h('span', { class: 'variants-card__sum' });
-  const action = h('span', { class: 'variants-card__go' });
-  const el = h('button', {
-    class: 'variants-card', type: 'button',
-    onclick: () => openVariantsSheet(get(), editable(), onSave),
-  }, h('span', { class: 'variants-card__title' }, 'Règles'), summary, action);
+/**
+ * Le ticket du mode : ce qu'on va jouer, en grand, et « Changer » pour celui qui peut. Sur l'affiche, l'album et la création.
+ * kicker : ce qu'il annonce (« Ce soir on joue en »…).
+ */
+export function modeTicket(get: () => Variants, editable: () => boolean, onSave: (v: Variants) => void, o: { kicker?: string; who?: () => string } = {}): { el: HTMLElement; refresh: () => void } {
+  const name = h('b'), sum = h('small'), action = h('span', { class: 'ticket__go' }), pic = h('span', { class: 'ticket__pic' });
+  const el = h('button', { class: 'ticket', type: 'button', onclick: () => openModeSheet(get(), editable(), onSave, o.who?.()) },
+    pic, h('span', { class: 'ticket__t' }, h('span', { class: 'ticket__k' }, o.kicker ?? 'Mode de jeu'), name, sum), action);
+  let shown: boolean | null = null;
   const refresh = () => {
-    summary.textContent = variantsSummary(withDefaults(get()));
-    action.textContent = editable() ? 'Modifier ›' : 'Voir ›';
+    const v = withDefaults(get()), on = houseRules(v).length;
+    if (shown !== v.rebondissements) pic.replaceChildren(fan(v.rebondissements, 34));
+    shown = v.rebondissements;
+    el.classList.toggle('ticket--rebond', v.rebondissements);
+    name.textContent = modeName(v);
+    sum.textContent = on ? '+ ' + houseSummary(v) : v.rebondissements ? '14 cartes surprises en plus' : 'Sans règle maison';
+    action.textContent = editable() ? 'Changer' : 'Voir';
   };
   refresh();
   return { el, refresh };

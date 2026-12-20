@@ -3,7 +3,7 @@
 //   users/<uid>            profil public (surnom, perso, couleur, XP, jetons, points, ville)
 //   codes/<CODE>           uid du propriétaire du code ami
 //   friends/<uid>/<ami>    true (les deux côtés sont écrits à l'ajout)
-//   status/<uid>           { state: online | game | offline, at }
+//   status/<uid>           { state: online | game | offline, at, away, table } (table : code de la salle où il attend des joueurs)
 //   invites/<uid>/<de>     { code, name, at }
 //   chats/<a_b>/msgs/<id>  { from, t, at } ; chats/<a_b>/typing/<uid> = true
 import {
@@ -41,6 +41,8 @@ export interface FriendView {
   color: ColorName;
   presence: Presence;
   status: string;
+  /** Il est assis à une table qui attend des joueurs : son code (voir tables.ts) */
+  table?: string;
 }
 
 export interface ChatLine {
@@ -100,21 +102,40 @@ export async function startPresence() {
   const me = await uid();
   const mine = node('status', me);
   onValue(ref(database(), '.info/connected'), (s) => {
-    if (s.val() !== true) return;
-    onDisconnect(mine).set({ state: 'offline', at: serverTimestamp() });
-    set(mine, { state: inGame ? 'game' : 'online', at: serverTimestamp(), away: document.hidden });
+    branche = s.val() === true;
+    if (branche) void direStatut();
   });
   // App en arrière-plan : les notifications peuvent te prévenir (le service les garde pour les absents).
   document.addEventListener('visibilitychange', () => {
     void update(mine, { away: document.hidden }).catch(() => undefined);
   });
 }
-let inGame = false;
+let inGame = false, branche = false;
+/** La salle où l'on attend des joueurs, annoncée à la bande ('' : aucune). */
+let maTable = '';
+/**
+ * Ce que la bande voit de toi. La table reste annoncée si la connexion se coupe : l'hôte quitte souvent l'app un instant, le
+ * temps d'envoyer le lien (elle s'efface d'elle-même au bout de TABLE_MS, voir watchFriends).
+ */
+async function direStatut() {
+  const mine = node('status', await uid()), table = maTable ? { table: maTable } : {};
+  await Promise.all([
+    onDisconnect(mine).set({ state: 'offline', at: serverTimestamp(), ...table }),
+    set(mine, { state: inGame ? 'game' : 'online', at: serverTimestamp(), away: document.hidden, ...table }),
+  ]).catch(() => undefined);
+}
 export async function setInGame(on: boolean) {
   inGame = on;
-  const me = await uid();
-  await set(node('status', me), { state: on ? 'game' : 'online', at: serverTimestamp(), away: document.hidden }).catch(() => undefined);
+  await direStatut();
 }
+/** Annonce à la bande la table où l'on attend ('' : plus aucune). Appelé à chaque changement de la salle : n'écrit que si ça change. */
+export function setTable(code: string) {
+  if (code === maTable) return;
+  maTable = code;
+  if (branche) void direStatut();
+}
+/** Une table dont l'hôte a quitté l'app reste proposée ce temps-là. */
+const TABLE_MS = 10 * 60_000;
 
 function ago(at: number) {
   const m = Math.max(0, Math.round((serverNow() - at) / 60000));
@@ -177,7 +198,7 @@ export function watchFriends(cb: (list: FriendView[]) => void): () => void {
   const offs: (() => void)[] = [];
   const per = new Map<string, () => void>();
   const profiles = new Map<string, PublicProfile>();
-  const statuses = new Map<string, { state: string; at: number }>();
+  const statuses = new Map<string, { state: string; at: number; table?: string }>();
   let ids: string[] = [];
   const emit = () => cb(ids.filter((f) => profiles.has(f)).map((f) => {
     const p = profiles.get(f)!, s = statuses.get(f);
@@ -185,6 +206,7 @@ export function watchFriends(cb: (list: FriendView[]) => void): () => void {
     return {
       uid: f, name: p.nick, char: p.char, color: p.color, presence,
       status: presence === 'game' ? 'En partie' : presence === 'on' ? 'En ligne' : s ? ago(s.at) : 'Hors ligne',
+      table: s?.table && (presence !== 'off' || serverNow() - s.at < TABLE_MS) ? s.table : undefined,
     };
   }).sort((a, b) => a.name.localeCompare(b.name, 'fr')));
   void uid().catch(() => '').then((me) => {
@@ -201,6 +223,23 @@ export function watchFriends(cb: (list: FriendView[]) => void): () => void {
     }));
   });
   return () => { offs.forEach((f) => f()); per.forEach((f) => f()); };
+}
+
+/** Dernière table annoncée à tous les amis : en rouvrir une coup sur coup ne les dérange pas une deuxième fois. */
+const CALL_KEY = 'toc.appel', CALL_MS = 3 * 60_000;
+/**
+ * Une table ouverte à tous : chaque ami est prévenu (le service n'envoie qu'à ceux qui n'ont pas l'app sous les yeux ; les autres la
+ * voient sur leur une). `except` : ceux qu'on invite déjà par ailleurs. Renvoie le nombre d'amis, 0 si l'appel est trop récent.
+ */
+export async function callFriends(code: string, except: string[] = [], again = false): Promise<number> {
+  try {
+    if (!again && Date.now() - Number(localStorage.getItem(CALL_KEY) ?? 0) < CALL_MS) return 0;
+    localStorage.setItem(CALL_KEY, String(Date.now()));
+  } catch { /* sans stockage : on prévient */ }
+  const to = (await friendIds()).filter((f) => !except.includes(f));
+  // Le service prend huit destinataires à la fois.
+  for (let k = 0; k < to.length; k += 8) notifyPlayers(to.slice(k, k + 8), 'invite', { code });
+  return to.length;
 }
 
 /** Invite un ami dans sa salle. */

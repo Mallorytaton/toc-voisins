@@ -45,6 +45,14 @@ const gameNow = (page: Page) => page.evaluate(() => {
   return { hand: st.hands[0], pawns: st.pawns.map((row) => row.map((pw) => pw.p)), log: st.log.map((e) => e.text) };
 });
 
+/** La donne est finie : plus aucune carte en vol, et la main ne se redessine plus (un robot qui donne la redessine). */
+const mainPosee = (page: Page) => page.waitForFunction(() => {
+  const w = window as unknown as { __main?: string; __calme?: number }, cartes = [...document.querySelectorAll('.hand .pcard')];
+  const ici = cartes.map((c) => `${(c as HTMLElement).dataset.carte}${c.classList.contains('pcard--route')}`).join(), pret = cartes.length > 0 && !document.querySelector('.hand .pcard--route');
+  if (!pret || ici !== w.__main) { w.__main = ici; w.__calme = performance.now(); return false; }
+  return performance.now() - (w.__calme ?? 0) > 500;
+}, null, { timeout: 15_000 });
+
 /** Ouvre une partie à 4 contre les robots, jusqu'au premier tour du joueur (avec ?debug, pour y poser une situation). */
 async function openLocalGame(page: Page, context: BrowserContext) {
   await page.addInitScript((p) => localStorage.setItem('toc.profile', JSON.stringify(p)), PROFILE);
@@ -52,13 +60,14 @@ async function openLocalGame(page: Page, context: BrowserContext) {
   await expect(page.getByText('Salut Frédo !')).toBeVisible();
   await couperReseau(page, context);
   await page.getByRole('button', { name: /Nouvelle partie/ }).click();
-  await page.getByRole('button', { name: 'Créer une salle · 4 joueurs' }).click();
-  await page.getByRole('button', { name: 'Compléter avec des robots' }).click();
-  await page.getByRole('button', { name: 'Lancer la partie' }).click();
+  await page.getByRole('button', { name: /^4 joueurs/ }).click();
+  await page.getByRole('button', { name: 'Jouer !' }).click();
   await expect(page.locator('.game')).toBeVisible({ timeout: 10_000 });
   const hint = page.locator('.g-hint b');
   await expect(hint).toHaveText('Échange', { timeout: 10_000 });
-  await page.locator('.hand .pcard').first().click({ force: true });
+  await mainPosee(page);
+  // (Les robots donnent au même moment, et la main se redessine : on touche la carte là où elle est, sans attendre.)
+  await page.evaluate(() => document.querySelector<HTMLElement>('.hand .pcard')!.click());
   await page.getByRole('button', { name: 'Donner' }).click();
   await expect(hint).toHaveText('À toi, Frédo !', { timeout: 20_000 });
 }
@@ -100,16 +109,17 @@ test('premier lancement : splash, présentation, perso, accueil', async ({ page 
   await expect(page.getByText('Salut Ginette !')).toBeVisible();
   // « Nouvelle partie » propose 4 ou 6 joueurs.
   await page.getByRole('button', { name: /Nouvelle partie/ }).click();
-  await expect(page.getByRole('button', { name: 'Créer une salle · 4 joueurs' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^4 joueurs/ })).toBeVisible();
+  await expect(page.getByRole('radio', { name: 'Rebondissements' })).toBeVisible();
   await page.getByRole('button', { name: 'Annuler' }).click();
   await expectNoSideScroll(page);
   // Les quatre onglets : la une, ta bande (amis, classement, chat), les albums et le kiosque.
-  await page.getByRole('button', { name: 'Ta bande', exact: true }).click();
+  await page.getByRole('button', { name: 'Amis', exact: true }).click();
   await expect(page.getByText('Ton code ami', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Classement', exact: true }).click();
   await expect(page.locator('.rank-scope')).toBeVisible();
-  await page.getByRole('button', { name: 'Albums', exact: true }).click();
-  await expect(page.locator('.t-screen')).toHaveText('Tes albums');
+  await page.getByRole('button', { name: 'Bandes', exact: true }).click();
+  await expect(page.locator('.t-screen')).toHaveText('Tes bandes');
   await page.getByRole('button', { name: 'Kiosque', exact: true }).click();
   await expect(page.locator('.t-screen')).toHaveText('Le kiosque');
   await expectNoSideScroll(page);
@@ -123,9 +133,8 @@ test('partie hors ligne contre les robots', async ({ page, context }) => {
   await expect(page.getByText('Salut Frédo !')).toBeVisible();
   await couperReseau(page, context);
   await page.getByRole('button', { name: /Nouvelle partie/ }).click();
-  await page.getByRole('button', { name: 'Créer une salle · 4 joueurs' }).click();
-  await page.getByRole('button', { name: 'Compléter avec des robots' }).click();
-  await page.getByRole('button', { name: 'Lancer la partie' }).click();
+  await page.getByRole('button', { name: /^4 joueurs/ }).click();
+  await page.getByRole('button', { name: 'Jouer !' }).click();
   await expect(page.locator('.game')).toBeVisible({ timeout: 10_000 });
   const hint = page.locator('.g-hint b');
 
@@ -191,9 +200,8 @@ test('retour haptique : la donne, une carte, « Donner » et « à toi » font v
   await page.goto('./#/accueil');
   await couperReseau(page, context);
   await page.getByRole('button', { name: /Nouvelle partie/ }).click();
-  await page.getByRole('button', { name: 'Créer une salle · 4 joueurs' }).click();
-  await page.getByRole('button', { name: 'Compléter avec des robots' }).click();
-  await page.getByRole('button', { name: 'Lancer la partie' }).click();
+  await page.getByRole('button', { name: /^4 joueurs/ }).click();
+  await page.getByRole('button', { name: 'Jouer !' }).click();
   await expect(page.locator('.game')).toBeVisible({ timeout: 10_000 });
   await expect(page.locator('.g-hint b')).toHaveText('Échange', { timeout: 10_000 });
   await page.locator('.hand .pcard').first().click();
@@ -230,9 +238,8 @@ test('retour haptique sur iPhone : chaque geste bascule un vrai interrupteur, et
   await page.goto('./#/accueil');
   await couperReseau(page, context);
   await page.getByRole('button', { name: /Nouvelle partie/ }).click();
-  await page.getByRole('button', { name: 'Créer une salle · 4 joueurs' }).click();
-  await page.getByRole('button', { name: 'Compléter avec des robots' }).click();
-  await page.getByRole('button', { name: 'Lancer la partie' }).click();
+  await page.getByRole('button', { name: /^4 joueurs/ }).click();
+  await page.getByRole('button', { name: 'Jouer !' }).click();
   await expect(page.locator('.game')).toBeVisible({ timeout: 10_000 });
   const hint = page.locator('.g-hint b');
   await expect(hint).toHaveText('Échange', { timeout: 10_000 });
@@ -275,8 +282,8 @@ test('écran de jeu à 6 joueurs : 96 trous et 24 billes', async ({ page, contex
   await page.goto('./#/accueil');
   await couperReseau(page, context);
   // « Nouvelle partie », puis un toucher sur « 6 joueurs » crée la salle.
-  await page.getByRole('button', { name: /Nouvelle partie/ }).click();
-  await page.getByRole('button', { name: 'Créer une salle · 6 joueurs' }).click();
+  // (Hors ligne, la feuille « Nouvelle partie » lance tout de suite contre des robots : ici, on passe par la salle.)
+  await page.evaluate(() => { location.hash = '/salle/nouvelle?n=6'; });
   // L'affiche : trois équipes de deux places.
   await expect(page.locator('.aff-team')).toHaveCount(3);
   await expect(page.locator('.aff-slot')).toHaveCount(6);
@@ -315,22 +322,25 @@ test('Rebondissements : la variante se choisit, et la carte est à portée de po
   await page.addInitScript((p) => localStorage.setItem('toc.profile', JSON.stringify(p)), PROFILE);
   await page.goto('./?debug#/accueil');
   await couperReseau(page, context);
-  await page.getByRole('button', { name: /Nouvelle partie/ }).click();
-  await page.getByRole('button', { name: 'Créer une salle · 4 joueurs' }).click();
-  // La variante, en tête des règles de la salle, et ses 11 cartes à faire défiler.
-  await page.locator('.aff-link').click();
+  // (Hors ligne, la feuille « Nouvelle partie » lance tout de suite contre des robots : ici, on passe par la salle.)
+  await page.evaluate(() => { location.hash = '/salle/nouvelle?n=4'; });
+  // Le mode se lit sur l'affiche ; un toucher le change, et montre ses 11 cartes à faire défiler.
+  await expect(page.locator('.ticket')).toContainText('Classique');
+  await page.locator('.ticket').click();
+  await page.getByRole('radio', { name: 'Rebondissements' }).click();
   await page.getByRole('button', { name: 'Voir les 11 cartes' }).click();
   await expect(page.locator('.rb-defile .rb-carte')).toHaveCount(11);
   await expectNoSideScroll(page);
   await page.locator('.sheet--rebonds').getByRole('button', { name: 'Fermer' }).click();
-  await page.getByRole('switch', { name: /Rebondissements/ }).click();
-  await page.getByRole('button', { name: 'Valider' }).click();
-  await expect(page.locator('.aff-link')).toContainText('Rebondissements');
+  await page.getByRole('button', { name: 'C’est bon !' }).click();
+  await expect(page.locator('.ticket')).toContainText('Rebondissements');
   await page.getByRole('button', { name: 'Compléter avec des robots' }).click();
   await page.getByRole('button', { name: 'Lancer la partie' }).click();
   const hint = page.locator('.g-hint b');
   await expect(hint).toHaveText('Échange', { timeout: 20_000 });
-  await page.locator('.hand .pcard').first().click({ force: true });
+  await mainPosee(page);
+  // (Les robots donnent au même moment, et la main se redessine : on touche la carte là où elle est, sans attendre.)
+  await page.evaluate(() => document.querySelector<HTMLElement>('.hand .pcard')!.click());
   await page.getByRole('button', { name: 'Donner' }).click();
   await expect(hint).toHaveText('À toi, Frédo !', { timeout: 20_000 });
   await pose(page, ['7S0', '4H0', '9H0', 'QH0', '3D0'], { '0.0': 27, '0.1': 5, '1.0': 8, '2.0': 18 });
@@ -363,5 +373,33 @@ test('Rebondissements : la variante se choisit, et la carte est à portée de po
   await expect(page.locator('.sheet .rb-carte')).toBeVisible();
   await page.getByRole('button', { name: 'Fermer' }).click();
   await expectNoSideScroll(page);
+  expect(errors).toEqual([]);
+});
+
+test('revanche contre des robots : on change de mode, et la partie repart pour de bon', async ({ page, context }, info) => {
+  test.skip(info.project.name !== 'android', 'une fois suffit');
+  const errors = watchErrors(page);
+  await openLocalGame(page, context);
+  for (const [mode, autre] of [['Rebondissements', 'Classique'], ['Classique', 'Rebondissements']]) {
+    // La dernière bille du joueur rentre : son équipe a gagné.
+    await pose(page, ['AS0'], { '0.0': 66, '0.1': 67, '0.2': 68, '0.3': 63, '2.0': 65, '2.1': 66, '2.2': 67, '2.3': 68 });
+    await page.locator('.hand .pcard').first().click({ force: true });
+    const rentrer = page.getByRole('button', { name: 'Rentrer à la maison' }), jouer = page.locator('.g-play:not([hidden])');
+    await expect(rentrer.or(jouer).first()).toBeVisible();
+    if (await rentrer.count()) await rentrer.click();
+    await jouer.click();
+    await expect(page.locator('.victory__mode')).toContainText(autre, { timeout: 30_000 });
+    await page.getByRole('button', { name: 'Revanche !' }).click();
+    await page.getByRole('radio', { name: mode }).click();
+    await page.getByRole('button', { name: 'C’est parti !' }).click();
+    // Une vraie partie : les cartes arrivent, le décor suit le mode, et le tour du joueur revient.
+    await expect(page.locator('.g-hint b')).toHaveText('Échange', { timeout: 15_000 });
+    await expect(page.locator('.pile__rebond')).toHaveCount(mode === 'Rebondissements' ? 1 : 0);
+    expect(await page.evaluate(() => document.documentElement.classList.contains('in-game'))).toBe(true);
+    await mainPosee(page);
+    await page.evaluate(() => document.querySelector<HTMLElement>('.hand .pcard')!.click());
+    await page.getByRole('button', { name: 'Donner' }).click();
+    await expect(page.locator('.g-hint b')).toHaveText('À toi, Frédo !', { timeout: 40_000 });
+  }
   expect(errors).toEqual([]);
 });

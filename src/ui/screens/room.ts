@@ -19,7 +19,9 @@ import { type FriendView, inviteFriend, watchFriends } from '../../net/social';
 import { spread } from '../album/spread';
 import { DEMO_FRIENDS } from '../demo';
 import { qrCard } from '../qr';
-import { variantsCard, variantsSummary, withDefaults } from './rules';
+import { modeTicket } from './rules';
+import { openCallSheet } from '../bande';
+import { type OpenTable, isDeclined, onTables, tableOrder, tablesToJoin } from '../../net/tables';
 
 async function shareInvite(room: Room) {
   const url = room.link();
@@ -27,7 +29,7 @@ async function shareInvite(room: Room) {
   try {
     if (navigator.share) return await navigator.share({ title: 'TOC', text, url });
     await navigator.clipboard.writeText(`${text} : ${url}`);
-    toast('Lien copié, envoie-le à ta bande !');
+    toast('Lien copié, envoie-le à tes amis !');
   } catch {
     // Partage annulé : rien à faire.
   }
@@ -113,10 +115,10 @@ export function roomScreen(room: Room, onStart: () => void, o: { wide?: boolean 
       } catch {
         return shareInvite(room);
       }
-      toast('Lien copié, envoie-le à ta bande !');
+      toast('Lien copié, envoie-le à tes amis !');
     },
   }, h('span', null, 'Salle'), h('b', null, 'TOC-' + s0.code));
-  const kicker = h('span', { class: 'tag aff-kicker' }, s0.title ? 'Album · nouvel épisode' : `Partie privée · ${n} joueurs`);
+  const kicker = h('span', { class: 'tag aff-kicker' }, s0.title ? 'Bande · nouvel épisode' : `Table ouverte · ${n} joueurs`);
   const title = h('h1', { class: 'aff-h1' });
   const setTitle = (t: string) => {
     title.textContent = t;
@@ -174,7 +176,7 @@ export function roomScreen(room: Room, onStart: () => void, o: { wide?: boolean 
         nameTag(spot, m?.name ?? '…', chipEl('Prévenir', ' aff-chip--go')));
     }
     if (!p)
-      return h('button', { class: 'aff-slot aff-slot--empty', type: 'button', 'aria-label': 'Place libre : inviter un ami', onclick: () => shareInvite(room) },
+      return h('button', { class: 'aff-slot aff-slot--empty', type: 'button', 'aria-label': 'Place libre : inviter un ami', onclick: call },
         chair(icon(ICONS.plus, Math.round(spot.size * 0.34), 3.6)),
         nameTag(spot, 'Inviter', null));
     const me = seat === s.mySeat;
@@ -195,14 +197,19 @@ export function roomScreen(room: Room, onStart: () => void, o: { wide?: boolean 
   const recitK = h('span', { class: 'aff-recit__k' });
   const recitT = h('span', { class: 'aff-recit__t' });
   const recit = h('div', { class: 'aff-recit', role: 'status' }, recitK, recitT);
-  const launch = h('button', { class: 'aff-go', type: 'button', onclick: () => room.launch() });
+  // Un seul grand bouton, qui dit toujours la prochaine chose à faire : appeler du monde, puis lancer.
+  let main: () => void = () => undefined;
+  const launch = h('button', { class: 'aff-go', type: 'button', onclick: () => main() });
   const bots = h('button', { class: 'aff-mini', type: 'button', onclick: () => room.fillBots?.() }, 'Compléter avec des robots');
-  const notifyAll = h('button', { class: 'aff-mini', type: 'button', onclick: () => notify(waitingFor()) }, 'Prévenir tout le monde');
+  // En ligne, on appelle sa bande ; hors ligne, il n'y a que le lien (et les robots).
+  const online = !DEMO && navigator.onLine;
+  const call = () => (online || DEMO ? openCallSheet(room, () => void shareInvite(room)) : void shareInvite(room));
 
   // Les réglages de la salle : règles, rythme, plateau sur une tablette, suppression. L'hôte les change avant de lancer.
   const isHost = () => { const s = room.snapshot(); return !!s.seats[s.mySeat]?.host; };
-  const rulesEditable = () => { const s = room.snapshot(); return isHost() && s.status === 'waiting' && !s.title && !!room.setVariants; };
-  const rules = variantsCard(() => room.snapshot().variants, rulesEditable, (v) => room.setVariants?.(v));
+  const rulesEditable = () => isHost() && room.snapshot().status === 'waiting' && !!room.setVariants;
+  const rules = modeTicket(() => room.snapshot().variants, rulesEditable, (v) => room.setVariants?.(v),
+    { kicker: 'On joue en', who: () => room.snapshot().seats.find((p) => p?.host)?.name ?? 'L’hôte' });
   // Rythme : en direct (sans chrono, tout le monde en même temps) ou à ton rythme (sur plusieurs jours).
   const paceSum = h('span', { class: 'variants-card__sum' });
   const paceGo = h('span', { class: 'variants-card__go' });
@@ -231,13 +238,17 @@ export function roomScreen(room: Room, onStart: () => void, o: { wide?: boolean 
     h('span', { class: 'variants-card__title' }, 'Rythme'), paceSum, paceGo);
   // Écran de table : une tablette au milieu de la table montre le plateau (salles en ligne seulement).
   const canTable = !DEMO && navigator.onLine;
-  const settingsLink = h('button', { class: 'aff-link', type: 'button' });
+  const settingsLink = h('button', { class: 'aff-mini', type: 'button' }, 'Réglages');
+  const hasSettings = () => !!room.setSlow || canTable || (isHost() && !!room.remove);
   const openSettings = () => {
-    // Salle sans autre réglage (hors ligne) : la feuille des règles directement.
-    if (!room.setSlow && !canTable && !(isHost() && room.remove)) return rules.el.click();
+    const s = room.snapshot();
+    // L'hôte peut garder sa table pour ceux qu'il invite : la bande ne la voit plus sur sa une.
+    const seen = !s.league && !!room.setPrive && isHost() && s.status === 'waiting' && h('label', { class: 'variant' },
+      h('span', { class: 'variant__text' }, h('b', null, 'Visible par tes amis'), h('span', null, 'Tes amis voient ta table sur leur une et peuvent s’y asseoir. Sinon, il leur faut le lien ou le code.')),
+      h('input', { type: 'checkbox', class: 'switch', role: 'switch', checked: !s.prive, onchange: (e: Event) => room.setPrive!(!(e.target as HTMLInputElement).checked) }));
     const close = sheet('Réglages de la salle',
       h('span', { class: 'sheet__title' }, 'La salle'),
-      rules.el, pace,
+      pace, seen,
       canTable && button('Plateau sur une tablette', 'white', () => { close(); openTableSheet(s0.code); }, { size: 'sm', block: true }),
       isHost() && !!room.remove && h('button', {
         class: 'link-btn link-btn--danger', type: 'button',
@@ -246,6 +257,22 @@ export function roomScreen(room: Room, onStart: () => void, o: { wide?: boolean 
       button('Fermer', 'text', () => close()));
   };
   settingsLink.addEventListener('click', openSettings);
+
+  // Deux tables ouvertes en même temps : celui qui est seul à la sienne est invité à rejoindre l'autre (jamais les deux à la fois :
+  // tous les téléphones rangent les tables dans le même ordre).
+  const autre = h('button', { class: 'aff-autre', type: 'button', hidden: true });
+  const drawOther = () => {
+    const s = room.snapshot(), alone = s.mySeat >= 0 && s.status === 'waiting' && s.seats.filter((p) => p && !p.bot).length === 1 && isHost();
+    const mine = { players: [{ uid: '', name: myName, char: 'tuque', color: 'coral' }] as OpenTable['players'], createdAt: s.createdAt ?? 0, code: s.code, away: false };
+    const t = alone ? tablesToJoin().find((x) => x.code !== s.code && !x.away && !isDeclined(x.code) && (x.league ?? '') === (s.league ?? '') && tableOrder(x, mine) < 0) : undefined;
+    autre.hidden = !t;
+    recit.hidden = !!t;
+    if (!t) return;
+    autre.onclick = () => go('/salle/' + t.code);
+    autre.replaceChildren(avatar(t.host.char, t.host.color, 44, 'joie'),
+      h('span', null, h('b', null, `${t.host.name} t’attend !`), h('small', null, t.league ? 'Le même épisode est déjà lancé.' : `Sa table est ouverte aussi · ${t.n - t.free} / ${t.n}`)), h('em', null, 'Rejoindre'));
+  };
+  const stopTables = onTables(drawOther);
 
   const overlay = h('div', { class: 'count-overlay', hidden: true }, h('span', null, 'La partie commence'));
   /** Ce qui porte la couleur de l'équipe du bas : tout l'écran sur téléphone, l'affiche seule sur la double page. */
@@ -307,23 +334,23 @@ export function roomScreen(room: Room, onStart: () => void, o: { wide?: boolean 
           : s.slow ? `${joined} / ${s.n} joueurs · chacun rejoint quand il veut` : `${joined} / ${s.n} joueurs · on attend les autres…`);
     paceSum.textContent = s.slow ? 'À ton rythme, sur plusieurs jours' : 'En direct, sans chrono';
     paceGo.textContent = paceEditable() ? 'Changer ›' : 'Voir ›';
-    const ready = full && host;
-    launch.textContent = ready ? 'C’est parti !' : full ? 'L’hôte lance la partie…' : 'En attente…';
+    const ready = full && host, hostName = s.seats.find((p) => p?.host)?.name ?? 'L’hôte';
+    const missing = s.league ? waitingFor() : [], canCall = s.status === 'waiting' && s.mySeat >= 0 && !full && (!s.league || missing.length > 0);
+    main = ready ? () => room.launch() : s.league ? () => notify(waitingFor()) : call;
+    launch.textContent = ready ? 'C’est parti !' : full ? `${hostName} lance la partie…` : !canCall ? 'On attend les autres…' : s.league ? 'Prévenir les absents !' : online || DEMO ? 'Appeler des amis !' : 'Envoyer le lien !';
     // Le nom du bouton reste « Lancer la partie » pour les lecteurs d'écran.
     if (ready) launch.setAttribute('aria-label', 'Lancer la partie');
     else launch.removeAttribute('aria-label');
-    launch.classList.toggle('aff-go--off', !ready);
-    launch.disabled = !ready;
+    launch.classList.toggle('aff-go--off', !ready && !canCall);
+    launch.classList.toggle('aff-go--appel', !ready && canCall);
+    launch.disabled = !ready && !canCall;
     launch.hidden = s.status === 'playing';
     bots.hidden = full || !host || !room.fillBots || !!s.league;
-    notifyAll.hidden = !s.league || s.status !== 'waiting' || !waitingFor().length;
     rules.refresh();
-    settingsLink.textContent = `${variantsSummary(withDefaults(s.variants))} · ${rulesEditable() ? 'Modifier' : 'Voir'}`;
-    // Double page : les règles ont déjà leur carte dans les coulisses ; le lien ne reste que pour les autres réglages.
-    if (o.wide) {
-      settingsLink.textContent = 'Autres réglages de la salle';
-      settingsLink.hidden = !room.setSlow && !canTable && !(isHost() && room.remove);
-    }
+    settingsLink.hidden = !hasSettings();
+    const solo = full && s.seats.filter((p) => p && !p.bot).length === 1;
+    if (!s.title) kicker.textContent = `${solo ? 'Contre des robots' : s.prive ? 'Sur invitation' : online ? 'Table ouverte' : 'Partie privée'} · ${n} joueurs`;
+    drawOther();
     if (s.status === 'countdown' && !counting) countdown();
     // Partie déjà lancée (retour dans la salle, reconnexion) : direction le plateau.
     if (s.status === 'playing' && s.mySeat >= 0 && !counting) {
@@ -351,7 +378,7 @@ export function roomScreen(room: Room, onStart: () => void, o: { wide?: boolean 
     poster = panel;
     sp.left.append(
       h('div', { class: 'aff-head aff2__tete' }, backButton(() => go(ROUTES.home)), codeBtn),
-      h('div', { class: 'livre__corps' }, panel, recit));
+      h('div', { class: 'livre__corps' }, panel, recit, autre));
     // Le QR code : le voisin le scanne avec son téléphone (pas pour une partie d'album, dont les membres sont prévenus).
     const scanCard = s0.league ? null : h('div', { class: 'card aff2__qr' },
       qrCard(room.link(), 132),
@@ -362,7 +389,7 @@ export function roomScreen(room: Room, onStart: () => void, o: { wide?: boolean 
     const bandCard = h('div', { class: 'card aff2__bande', hidden: !!s0.league });
     const drawBand = (list: (Omit<FriendView, 'uid'> & { uid?: string })[]) => {
       const here = list.filter((f) => f.presence !== 'off').slice(0, 4);
-      bandCard.replaceChildren(h('span', { class: 't-label' }, 'La bande en ligne'),
+      bandCard.replaceChildren(h('span', { class: 't-label' }, 'Tes amis en ligne'),
         ...(here.length ? here.map((f) => {
           const key = f.uid ?? f.name;
           return h('div', { class: 'aff2__ami' }, avatar(f.char, f.color, 40, 'content'),
@@ -374,7 +401,7 @@ export function roomScreen(room: Room, onStart: () => void, o: { wide?: boolean 
                 toast(`${f.name} est invité·e à ta table.`);
                 drawBand(list);
               } }, invited.has(key) ? 'Invité·e' : 'Inviter'));
-        }) : [h('span', { class: 'une2__vide' }, 'Personne de ta bande n’est en ligne pour l’instant. Envoie le lien de la salle !')]));
+        }) : [h('span', { class: 'une2__vide' }, 'Aucun de tes amis n’est en ligne pour l’instant. Envoie le lien de la salle !')]));
     };
     let stopBand = () => {};
     if (DEMO) drawBand(DEMO_FRIENDS);
@@ -384,11 +411,11 @@ export function roomScreen(room: Room, onStart: () => void, o: { wide?: boolean 
     sp.right.append(
       h('div', { class: 'cabine__tete' }, h('span', { class: 'tag tag--jaune' }, 'Les coulisses')),
       h('div', { class: 'livre__corps' }, scanCard, bandCard, h('div', { class: 'aff2__reglages' }, rules.el, pace)),
-      bots, notifyAll, launch, settingsLink);
+      launch, h('div', { class: 'aff-minis' }, bots, settingsLink));
     sp.el.append(overlay);
     const unsubWide = room.subscribe(draw);
     draw();
-    return { el: sp.el, cleanup: () => { unsubWide(); stopBand(); sp.dispose(); room.leave(); } };
+    return { el: sp.el, cleanup: () => { unsubWide(); stopTables(); stopBand(); sp.dispose(); room.leave(); } };
   }
 
   const el: HTMLElement = h('div', { class: 'screen affiche', 'data-tone': 'bleu' },
@@ -396,15 +423,16 @@ export function roomScreen(room: Room, onStart: () => void, o: { wide?: boolean 
       h('div', { class: 'aff-head' },
         backButton(() => go(ROUTES.home)),
         codeBtn,
-        h('button', { class: 'btn-round aff-invite', type: 'button', 'aria-label': 'Inviter des amis', hidden: !!s0.league, onclick: () => shareInvite(room) }, icon(ICONS.invite, 20, 2.8))),
+        h('button', { class: 'btn-round aff-invite', type: 'button', 'aria-label': 'Inviter des amis', hidden: !!s0.league, onclick: call }, icon(ICONS.invite, 20, 2.8))),
       h('div', { class: 'aff-title' }, kicker, title),
       ring,
-      recit,
+      recit, autre,
       h('div', { class: 'spacer' }),
-      bots, notifyAll, launch, settingsLink),
+      rules.el, launch,
+      h('div', { class: 'aff-minis' }, bots, settingsLink)),
     overlay);
   poster = el;
   const unsub = room.subscribe(draw);
   draw();
-  return { el, cleanup: () => { unsub(); room.leave(); } };
+  return { el, cleanup: () => { unsub(); stopTables(); room.leave(); } };
 }

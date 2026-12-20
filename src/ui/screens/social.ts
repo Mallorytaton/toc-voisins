@@ -9,7 +9,8 @@ import { h, toast } from '../dom';
 import { COL } from '../kit/data';
 import { avatar, avatarRing, button, segmented, tabbar } from '../kit/kit';
 import { ROUTES, go } from '../nav';
-import { savedMode } from './home';
+import { savedMode } from '../bande';
+import { type OpenTable, onTables, tablesToJoin } from '../../net/tables';
 import { tocSays } from '../mascot';
 import { cameraIcon, friendCodeFrom, openScanner, qrCard } from '../qr';
 
@@ -21,8 +22,11 @@ function friendRow(f: Omit<FriendView, 'uid'> & { uid?: string }, invited: Set<s
   const pic = h('div', { style: { position: 'relative', flex: 'none' } }, avatar(f.char, f.color, 46),
     !off && h('span', { class: 'friend__dot', style: { background: f.presence === 'on' ? 'var(--teal)' : 'var(--yellow)' } }));
   let action: HTMLElement | false = false;
+  // Il est à une table où il reste de la place : on le rejoint, on ne l'invite pas ailleurs.
+  const table: OpenTable | undefined = f.uid ? tablesToJoin().find((t) => t.players.some((p) => p.uid === f.uid)) : undefined;
   if (f.presence === 'game') action = h('span', { class: 'in-game' }, 'En partie');
-  if (f.presence === 'on') {
+  if (table) action = button('Rejoindre', 'ok', () => go('/salle/' + table.code), { size: 'xs' });
+  else if (f.presence === 'on') {
     const key = f.uid ?? f.name;
     const b = button('', 'primary', () => {
       // Pour de vrai : on ouvre une salle et l'ami reçoit l'invitation.
@@ -41,7 +45,7 @@ function friendRow(f: Omit<FriendView, 'uid'> & { uid?: string }, invited: Set<s
     action = b;
   }
   const info = h('div', { style: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 1 } },
-    h('span', { class: 'friend__name' }, f.name), h('span', { class: 'friend__status' }, f.status));
+    h('span', { class: 'friend__name' }, f.name), h('span', { class: 'friend__status' + (table ? ' friend__status--table' : '') }, table ? `À table · ${table.n - table.free} / ${table.n}` : f.status));
   return h('div', { class: 'friend ' + (off ? 'card--flat friend--off' : 'card card--row'), style: { borderRadius: 22 } },
     // Toucher l'ami ouvre sa fiche de joueur.
     f.uid && !DEMO ? h('button', { class: 'friend__open', type: 'button', 'aria-label': `Fiche de ${f.name}`, onclick: () => go('/joueur/' + f.uid) }, pic, info) : [pic, info],
@@ -91,7 +95,7 @@ function friendsPane(): View {
         h('span', { class: 'sheet__title' }, 'Ton QR code ami'),
         qrCard(friendLink(code)),
         h('span', { class: 'friend-code__value', style: { color: 'var(--ink)' } }, code),
-        h('span', { class: 'sheet__text' }, 'Ton ami le scanne dans TOC (Ta bande, bouton appareil photo) ou avec l’appareil photo de son téléphone.'),
+        h('span', { class: 'sheet__text' }, 'Ton ami le scanne dans TOC (Amis, bouton appareil photo) ou avec l’appareil photo de son téléphone.'),
         button('Fermer', 'text', close)));
     (document.getElementById('app') ?? document.body).append(wrap);
   };
@@ -105,7 +109,9 @@ function friendsPane(): View {
   if (DEMO) draw(DEMO_FRIENDS);
   else {
     draw([]);
-    stop = watchFriends(draw);
+    let last: FriendView[] = [];
+    const stopFriends = watchFriends((all) => { last = all; draw(all); }), stopTables = onTables(() => draw(last));
+    stop = () => { stopFriends(); stopTables(); };
   }
   const el = h('div', { style: { display: 'flex', flexDirection: 'column', gap: 10 } },
     h('div', { class: 'friend-code' },
@@ -240,7 +246,7 @@ export function friendsScreen(addCode: string | null = null, start: Volet = 'ami
   };
   show(start);
   const el = h('div', { class: 'screen screen--tabs bande', 'data-fit': 'tabs', 'data-tone': 'violet', style: { gap: 10, paddingTop: 'calc(var(--safe-top) + 8px)' } },
-    h('span', { class: 't-screen' }, 'Ta bande'),
+    h('span', { class: 't-screen' }, 'Tes amis'),
     segmented<Volet>([{ value: 'amis', label: 'Amis' }, { value: 'classement', label: 'Classement' }, { value: 'chat', label: 'Chat' }], start, show),
     content,
     tabbar('friends'));
@@ -318,7 +324,7 @@ function rankingPane(): { els: HTMLElement[]; cleanup: () => void } {
     ...(['amis', 'monde'] as RankScope[]).map((s) => h('button', { type: 'button', 'aria-pressed': String(s === scope), onclick: (e: Event) => {
       [...scopes.querySelectorAll('button')].forEach((b) => b.setAttribute('aria-pressed', String(b === e.currentTarget)));
       show(s);
-    } }, s === 'amis' ? 'Ma bande' : 'Tout le monde')),
+    } }, s === 'amis' ? 'Mes amis' : 'Tout le monde')),
     h('span', { class: 'pill' }, DEMO ? 'Saison 4 · 12 j' : 'Saison 1'));
   return { els: [scopes, body, me], cleanup: () => {} };
 }

@@ -49,6 +49,9 @@ export interface GameSource {
   settled(): void;
   restartDeal(): void;
   rematch(): void;
+  /** Les règles de la revanche, et qui les choisit (toi, ou l'hôte). */
+  nextRules?(): { variants: Variants; mine: boolean; host: string };
+  setNextRules?(v: Variants): void;
   leave(): void;
   /** En ligne : envoie une émote à la table, et reçoit celles des autres. */
   emote?(t: string): void;
@@ -159,10 +162,19 @@ export class LocalGame implements GameSource {
     this.subs.forEach((cb) => cb(prev, true));
   }
 
+  /** Règles choisies pour la revanche (null : les mêmes). */
+  private suivantes: Variants | null = null;
+  nextRules() {
+    return { variants: this.suivantes ?? this.state.variants, mine: true, host: '' };
+  }
+  setNextRules(v: Variants) {
+    this.suivantes = v;
+  }
   rematch() {
     clearTimeout(this.timer);
     const prev = this.state;
-    this.state = rematch(prev);
+    this.state = rematch({ ...prev, variants: this.suivantes ?? prev.variants });
+    this.suivantes = null;
     this.subs.forEach((cb) => cb(prev, true));
     setTimeout(() => this.dealNow(), 300);
   }

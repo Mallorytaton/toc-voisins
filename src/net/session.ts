@@ -26,7 +26,7 @@ import { DEMO_GUESTS } from '../ui/demo';
 import { type CharId, type ColorName, SEAT_COLORS } from '../ui/kit/data';
 import { WEEK, arr, database, ensureAuth, list, node, serverNow, surveillerLien } from './firebase';
 import { getLeagueOnce, recordLeagueGame } from './league';
-import { awardGame, recordPlayerStats } from './social';
+import { awardGame, recordPlayerStats, setTable } from './social';
 import { notifyPlayers } from './push';
 
 type Status = 'waiting' | 'countdown' | 'playing';
@@ -43,6 +43,8 @@ interface Meta {
   reserved?: Record<string, string>;
   /** Partie à ton rythme : on attend les absents, gardée 30 jours après le dernier coup. */
   slow?: boolean;
+  /** Sur invitation seulement : la table n'est pas annoncée à la bande */
+  prive?: boolean;
 }
 
 export interface RoomOptions {
@@ -268,8 +270,24 @@ export class RoomSession implements Room {
     return s;
   }
 
+  /**
+   * La partie d'album déjà lancée par un membre, et qui attend encore ses joueurs : on s'y assoit au lieu d'en ouvrir une autre.
+   * `codes` : les salles annoncées dans l'album, dans l'ordre des annonces ; `firstOnly` : la première, même si l'on est seul à la voir.
+   */
+  static async waitingFor(league: string, codes: string[], firstOnly = false): Promise<string | null> {
+    const me = await ensureAuth();
+    const found = await Promise.all([...new Set(codes)].map(async (c) => {
+      const [m, p] = await Promise.all([get(node('rooms', c, 'meta')), get(node('rooms', c, 'presence'))]);
+      const meta = m.val() as Meta | null, here = Object.values((p.val() ?? {}) as Record<string, boolean>).includes(true);
+      // (Personne à table : celle qu'on a ouverte soi-même, ou qui vient de l'être, par quelqu'un parti envoyer un message.)
+      return meta?.league === league && meta.status === 'waiting' && !expired(meta) && (here || meta.host === me || serverNow() - meta.createdAt < 10 * 60_000) ? { c, here } : null;
+    }));
+    // Celle où il y a du monde d'abord, sinon la première annoncée.
+    return found.filter((x) => !!x).sort((a, b) => (firstOnly ? 0 : Number(b.here) - Number(a.here)))[0]?.c ?? null;
+  }
+
   /** Crée une salle (l'appelant devient l'hôte, assis à la place 0). */
-  static async create(n: 4 | 6, variants: Variants = DEFAULT_VARIANTS, opts?: RoomOptions): Promise<RoomSession> {
+  static async create(n: 4 | 6, variants: Variants = DEFAULT_VARIANTS, opts?: RoomOptions, prive = false): Promise<RoomSession> {
     const uid = await ensureAuth();
     await purgeExpired().catch((e) => console.warn('nettoyage', e));
     for (let attempt = 0; attempt < 20; attempt++) {
@@ -281,6 +299,8 @@ export class RoomSession implements Room {
         await purge(code);
       }
       const meta: Meta = { host: uid, createdAt: Date.now(), n, status: 'waiting', variants };
+      // Sur invitation (ou contre des robots) : jamais annoncée aux amis, même un instant.
+      if (prive) meta.prive = true;
       if (opts) Object.assign(meta, { league: opts.league, title: opts.title, reserved: Object.fromEntries(opts.reserved.map((u, k) => [k, u])) });
       const res = await runTransaction(metaRef, (cur) => (cur ? undefined : meta));
       if (!res.committed) continue;
@@ -425,6 +445,7 @@ export class RoomSession implements Room {
     clearTimeout(this.startTimer);
     clearTimeout(this.driveTimer);
     clearTimeout(this.guet);
+    if (!this.watcher) setTable('');
     // Une partie à ton rythme garde ta place : tu reviens quand tu veux.
     if (r && r.meta.status === 'waiting' && seat >= 0 && !r.meta.slow) set(node('rooms', this.code, 'seats', seat), null).catch(() => undefined);
     if (this.watcher) {
@@ -467,6 +488,8 @@ export class RoomSession implements Room {
       title: r.meta.title,
       variants: r.meta.variants,
       slow: !!r.meta.slow,
+      prive: !!r.meta.prive,
+      createdAt: r.meta.createdAt,
       league: r.meta.league,
       reserved: r.meta.reserved ? Array.from({ length: r.meta.n }, (_, k) => r.meta.reserved?.[k] ?? '') : undefined,
     };
@@ -483,7 +506,8 @@ export class RoomSession implements Room {
 
   setVariants(v: Variants) {
     const r = this.room;
-    if (!r || !this.isHost || r.meta.status !== 'waiting' || r.meta.league) return;
+    // Avant de lancer, ou entre deux parties (la revanche les prendra). Dans un album aussi : chaque épisode a ses règles.
+    if (!r || !this.isHost || (r.meta.status !== 'waiting' && r.state?.phase !== 'over')) return;
     update(node('rooms', this.code, 'meta'), { variants: v }).catch((e) => toast('Règles non enregistrées : ' + e.message));
   }
 
@@ -495,6 +519,13 @@ export class RoomSession implements Room {
       [`v2/rooms/${this.code}/turnAt`]: serverTimestamp(),
       ...(on ? { [`v2/index/${this.code}`]: Date.now() + SLOW_KEEP_MS - WEEK } : {}),
     }).catch((e) => toast('Rythme non enregistré : ' + e.message));
+  }
+
+  /** L'hôte annonce sa table à la bande (d'office), ou la garde sur invitation. */
+  setPrive(on: boolean) {
+    const r = this.room;
+    if (!r || !this.isHost || r.meta.status !== 'waiting') return;
+    update(node('rooms', this.code, 'meta'), { prive: on || null }).catch((e) => toast('Réglage non enregistré : ' + e.message));
   }
 
   launch() {
@@ -581,6 +612,8 @@ export class RoomSession implements Room {
       this.listed = slow;
       set(node('myGames', this.uid, this.code), slow || null).catch(() => undefined);
     }
+    // Tant que la table attend du monde, la bande la voit (tables.ts).
+    if (!this.watcher) setTable(r && r.meta.status === 'waiting' && this.mySeat >= 0 && !r.meta.prive && r.seats.some((u) => !u) ? this.code : '');
     // L'hôte écrit la partie à la fin du compte à rebours.
     if (r && this.isHost && r.meta.status === 'countdown' && !this.startTimer)
       this.startTimer = window.setTimeout(() => this.startGame().catch((e) => toast('Démarrage impossible : ' + e.message)), COUNTDOWN_MS);
@@ -813,7 +846,8 @@ export class RoomSession implements Room {
   async rematch() {
     const st = this.room?.state;
     if (!st || st.phase !== 'over') return;
-    const next = rematch(toFull(st, -1, []));
+    // Les règles de la salle : l'hôte a pu en changer depuis la fin de la partie.
+    const next = rematch({ ...toFull(st, -1, []), variants: this.room!.meta.variants });
     next.startedAt = Date.now();
     await this.write(next);
   }
@@ -1039,7 +1073,7 @@ export class OnlineGame implements GameSource {
     const league = this.s.room?.meta.league;
     if (league && next.phase === 'over' && prev.phase !== 'over')
       void recordLeagueGame(league, `${this.code}-${next.v}`, next.winner, {
-        duration: next.startedAt ? Date.now() - next.startedAt : 0, captures: next.stats.captures, exits: next.stats.exits,
+        variants: next.variants, duration: next.startedAt ? Date.now() - next.startedAt : 0, captures: next.stats.captures, exits: next.stats.exits,
       }).catch((e) => console.warn('tournoi', e));
     this.subs.forEach((cb) => cb(prev, reset));
   }
@@ -1112,6 +1146,14 @@ export class OnlineGame implements GameSource {
   restartDeal() {}
   rematch() {
     this.s.rematch().catch(() => undefined);
+  }
+  /** Les règles de la revanche : l'hôte les choisit, les autres les voient. */
+  nextRules() {
+    const snap = this.s.snapshot();
+    return { variants: snap.variants, mine: this.s.isHost, host: snap.seats.find((p) => p?.host)?.name ?? 'L’hôte' };
+  }
+  setNextRules(v: Variants) {
+    this.s.setVariants(v);
   }
   /** Revanche : chaque joueur (hors robots) dit oui, dans sa fiche de la salle. */
   rematchVotes(): RematchVote[] {

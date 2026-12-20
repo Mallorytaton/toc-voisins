@@ -3,6 +3,7 @@
 import { CHARS, COLOR_NAMES, type CharId, type ColorName } from './kit/data';
 import { DEFAULT_VARIANTS } from '../engine';
 import type { League } from '../net/league';
+import type { OpenTable } from '../net/tables';
 
 /** VITE_APERCU : la construction d'aperçu (une démonstration jouable, sans réseau ni compte), jamais celle du site. */
 export const DEMO = import.meta.env.VITE_APERCU === '1' || new URLSearchParams(location.search).has('demo');
@@ -106,4 +107,11 @@ export const DEMO_LEAGUE: League = {
   variants: DEFAULT_VARIANTS,
   soiree: { id: 'demo-soiree', at: nextThursday(), place: 'Chez Mimi', by: 'demo-mimi', rsvp: { 'demo-mimi': 'oui', 'demo-boss': 'oui', 'demo-coco': 'peut' } },
   offline: [],
+};
+
+/** Une table ouverte par Mimi, où Coco vient de s'asseoir (« ?demo=direct »). */
+const MIMI = { uid: 'demo-mimi', ...DEMO_LEAGUE.members['demo-mimi'] };
+export const DEMO_TABLE: OpenTable = {
+  code: '4821', n: 4, host: MIMI, players: [MIMI, { uid: 'demo-coco', ...DEMO_LEAGUE.members['demo-coco'] }], free: 2,
+  variants: { ...DEFAULT_VARIANTS, rebondissements: true }, createdAt: Date.now() - 90_000, slow: false, status: 'waiting', away: false,
 };

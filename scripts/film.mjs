@@ -38,13 +38,10 @@ if (!HORS_PARTIE) {
   await ctx.setOffline(!process.env.TOC_EN_LIGNE);
   await page.evaluate((n) => { location.hash = '/salle/nouvelle?n=' + n; }, N);
   if (quoi.startsWith('rb-')) {
-    // (Sur téléphone, les règles sont derrière le lien du bas ; sur pliant, leur carte est à l'écran.)
-    const fiche = page.locator('.variants-card:visible').first();
-    if (!await fiche.count()) await page.locator('.aff-link').click();
-    if (!await page.getByRole('switch').count()) await fiche.click();
-    await page.getByRole('switch').first().click();
+    await page.locator('.ticket').click();
+    await page.getByRole('radio', { name: 'Rebondissements' }).click();
     if (!FILM) { mkdirSync(out, { recursive: true }); await page.waitForTimeout(400); await page.screenshot({ path: join(out, `${quoi}-regles.png`) }); }
-    await page.getByRole('button', { name: 'Valider' }).click();
+    await page.getByRole('button', { name: 'C’est bon !' }).click();
   }
   await page.getByRole('button', { name: 'Compléter avec des robots' }).click();
 }

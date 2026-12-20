@@ -196,8 +196,7 @@ button.une2__ami { cursor: pointer; }
 .aff2__ami > small { font: 800 13px/1.2 var(--text); color: var(--ink-2); }
 .aff2__ami > .livre__btn { flex: none; min-height: 44px; }
 .aff2__reglages { display: flex; flex-direction: column; gap: 10px; }
-.affiche2 .aff-mini, .affiche2 .aff-link { flex: none; align-self: center; }
-.affiche2 .aff-link { color: #fff; }
+.affiche2 .aff-mini { flex: none; align-self: center; }
 .affiche2 .livre__go.aff-go { flex: none; align-self: stretch; width: auto; margin: 0 0 4px; }
 .affiche2 .livre__go.aff-go--off { background: #cfcbe0; color: var(--ink-2); text-shadow: none; font-size: 30px; }
 .affiche2 > .count-overlay { zoom: 1; }

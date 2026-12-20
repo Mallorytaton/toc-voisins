@@ -5,20 +5,21 @@ Le jeu de TOC en équipes, sur ton téléphone : crée ta salle, invite tes amis
 ## Jouer
 
 1. **Choisis ton perso** : un des 6 personnages, ta couleur et ton surnom (gardés sur le téléphone).
-2. **Crée une salle** depuis l'accueil (4 ou 6 joueurs), puis envoie le code `TOC-4821` ou le lien (« Copier », « Inviter »). Les autres le tapent dans « Code de salle » ou ouvrent le lien.
-3. **Places libres** : l'hôte peut « Compléter avec des robots ». Quand la salle est pleine, il lance la partie (compte à rebours 3-2-1-TOC !).
+2. **Nouvelle partie** : avec qui (tous tes amis, une de tes bandes, ou des robots), à 4 ou 6, dans quel mode. Une table ouverte à tes amis s'affiche aussitôt sur leur une (« En direct »), et ceux qui n'ont pas l'app sous les yeux reçoivent une notification. Une partie lancée dans une bande ne prévient que ses membres, une partie contre des robots personne. Pour les autres, il y a le code `TOC-4821` et le lien.
+   Si quelqu'un attend déjà à une table, l'app la propose avant d'en ouvrir une autre, par tous les chemins.
+3. **Places libres** : « Appeler des amis », ou « Compléter avec des robots ». Quand la salle est pleine, il lance la partie (compte à rebours 3-2-1-TOC !).
 4. **À ton tour** : touche une carte, puis la bille qui s'illumine si plusieurs sont possibles (le Valet demande aussi la bille à échanger, pour le 7, un tableau montre toutes les façons de partager les 7 pas entre deux billes et on touche celle qu'on veut, le Joker demande sa valeur), puis « Jouer ». Pas de chrono : tu prends le temps qu'il te faut.
 
 Si un joueur ferme l'app ou perd le réseau, son tour est joué à sa place au bout de 30 s, et il retrouve sa place en rouvrant le lien. Depuis un autre téléphone, on peut « Prendre sa place ». Sans réseau, la salle reste sur le téléphone et on joue contre les robots.
 
-### Tournois (mêmes équipes, victoires cumulées)
+### Bandes (mêmes équipes, victoires cumulées)
 
 Pour jouer souvent avec les mêmes personnes (entre voisins, par exemple) :
 
-1. **Accueil → Tes tournois → Créer** : un nom (« Les voisins du 12 ») et 4 ou 6 joueurs.
+1. **Bandes → Créer** : un nom (« Les voisins du 12 ») et 4 ou 6 joueurs.
 2. **Inviter** : chacun ouvre le lien (ou tape `T-4821` dans le champ code de l'accueil) et prend sa place. Les places forment les duos ; une fois tout le monde assis, les équipes ne changent plus.
-3. **Jouer une partie** : une salle s'ouvre, chacun y retrouve sa place, les autres membres reçoivent une invitation.
-4. À chaque fin de partie, la victoire s'ajoute à l'équipe gagnante. La page du tournoi montre le score et les dernières parties.
+3. **Jouer l'épisode** : une salle s'ouvre, chacun y retrouve sa place, les autres membres sont prévenus. Le deuxième qui touche le bouton s'assoit à la table du premier.
+4. À chaque fin de partie, la victoire s'ajoute à l'équipe gagnante. La page de la bande montre le score et les dernières parties.
 
 Si l'app a été fermée pendant une partie en ligne, l'accueil propose « Reprendre ».
 
@@ -26,6 +27,10 @@ Si l'app a été fermée pendant une partie en ligne, l'accueil propose « Repre
 
 - **iPhone** (Safari) : bouton Partager, puis « Sur l'écran d'accueil ».
 - **Android** (Chrome) : menu ⋮, puis « Installer l'application ».
+
+### Le mode de jeu
+
+Classique ou Rebondissements, plus des **règles maison** (Roi à 13, jokers…, ou tirées au sort). Le mode se choisit à la création, se lit sur le ticket de la salle (« Changer », pour l'hôte), se change à chaque épisode d'une bande, et « Revanche ! » le repropose avant de repartir. Le dernier choix est gardé pour la fois suivante.
 
 ## Règles
 
@@ -38,7 +43,7 @@ Si l'app a été fermée pendant une partie en ligne, l'accueil propose « Repre
 - Entrée en maison au compte exact, sans sauter de bille, jamais en reculant.
 - Quand un joueur a rentré ses 4 billes, il joue celles de son partenaire. L'équipe gagne quand toutes ses billes sont rentrées.
 
-### Variantes (« Règles » dans la salle, ou à la création d'un tournoi)
+### Règles maison (à la création, dans la salle, ou avant une revanche)
 
 | Variante | Par défaut | Effet |
 |---|---|---|
@@ -82,6 +87,8 @@ Un paquet de 14 cartes à part (2 Capes, 2 Barrages, 2 Sosies, 1 de chacune des 
 - `src/ui/kit/` : couleurs, composants (boutons, avatars, billes, cartes). `src/ui/screens/` : les écrans. `src/ui/board/geom.ts` : la géométrie du plateau de la maquette (`geom(N)`).
 - `src/app/game-source.ts` : source de partie commune ; `LocalGame` (robots, sans réseau) et `OnlineGame` (`src/net/session.ts`).
 - Firebase Realtime Database + connexion anonyme (et Google pour garder sa progression), offre gratuite, sans Cloud Functions. Les deux fournisseurs, Anonyme et Google, doivent rester activés dans la console Firebase. Les données sont sous `v2/` (l'ancienne version du jeu garde les siennes à la racine). Chaque coup est validé par le moteur puis écrit en une seule mise à jour ; les règles refusent toute écriture dont la version n'est pas `version + 1`. Les mains sont sous `v2/hands/<salle>/<place>`, lisibles par le joueur assis, ou par la table si la place est un robot ou un joueur déconnecté (le téléphone « meneur », celui de l'hôte, joue pour eux). Les Rebondissements tenus sont rangés avec la pioche (`v2/decks/<salle>` : `{ pioche, rebond }`), l'état public dit seulement qui en tient un. Pour Mains croisées et Pickpocket, le téléphone du joueur visé répond tout seul (`rebond.demande`) ; au bout de 10 s sans réponse, l'échange se fait s'il est parti, et s'annule s'il est là mais muet (app trop ancienne). La main d'un joueur présent n'est jamais ouverte par un autre.
+- Les tables ouvertes (`src/net/tables.ts`) : chaque joueur assis dans une salle qui attend l'annonce dans sa présence (`v2/status/<uid>/table`), les parties d'une bande le sont aussi dans sa fiche (`members/<uid>/room`). Chaque téléphone suit la fiche et les places de ces salles, jamais la partie, et ne garde que celles où il peut s'asseoir (`tableFrom`). `openOnlineRoom` (`src/main.ts`) est le seul endroit qui crée une salle : c'est là que se fait la garde contre les doublons. Les modes et règles maison sont dans `src/app/modes.ts`. Rien de tout cela ne change les règles de la base ni le service de notifications.
+- Vocabulaire : à l'écran, « Amis » (onglet des amis) et « Bandes » (groupes fixes, victoires cumulées). Dans le code et la base, une bande s'appelle encore `league`, son onglet `albums` et son adresse `/tournoi/<code>` : les liens déjà partagés (`?t=4821`) et les données restent valables.
 - PWA (vite-plugin-pwa), hébergée sur GitHub Pages.
 
 ## Avatars et rendus Blender

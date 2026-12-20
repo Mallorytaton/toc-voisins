@@ -1,0 +1,153 @@
+/* Ta bande joue : la table ouverte à la une, le ticket du mode, la feuille « Nouvelle partie » (src/ui/bande.ts, rules.ts) */
+
+/* Les places d'une table : les visages, puis les chaises vides */
+.places { display: inline-flex; }
+.places > i { width: var(--p); height: var(--p); box-sizing: border-box; border: 3px solid var(--ink); border-radius: 50%; background: #fff; display: grid; place-items: center; }
+.places > i + i { margin-left: calc(var(--p) * -.14); }
+.places__libre { border-style: dashed !important; background: rgba(255, 255, 255, .55) !important; animation: tocChair 1.6s ease-in-out infinite; }
+.places__bot { background: #d9d5e3 !important; }
+/* Le point « en direct » */
+.direct { display: inline-block; width: 9px; height: 9px; margin: 0 7px 0 0; border-radius: 50%; background: var(--rouge); box-shadow: 0 0 0 2px var(--ink); vertical-align: 0; animation: tocDirect 1.1s ease-in-out infinite; }
+@keyframes tocDirect { 50% { opacity: .25; scale: .8; } }
+
+/* ---- La une quand quelqu'un t'attend : la case passe au rouge, l'hôte t'appelle en grand ---- */
+.une-hero--live .une-hero__bg { background: var(--rouge); animation: tocAppel .5s cubic-bezier(.3, 1.5, .5, 1) both; }
+@keyframes tocAppel { from { transform: scale(.96) rotate(-1deg); } to { transform: none; } }
+.une-hero--live .une-hero__title { max-width: 250px; font-size: 42px; }
+.une-hero--live .une-hero__title--long { font-size: 33px; }
+.une-hero--live > .places { position: absolute; z-index: 1; left: 16px; top: 140px; }
+.une-hero--live .une-hero__star { left: 182px; top: 84px; transform-origin: 50% 90%; animation: tocSaute 1.5s ease-in-out infinite; }
+@keyframes tocSaute { 0%, 60%, 100% { transform: none; } 12% { transform: scale(1.05, .94); } 30% { transform: translateY(-9px) scale(.97, 1.04); } 46% { transform: scale(1.04, .96); } }
+.une-hero--live .une-hero__chip { background: #fff; }
+.une-hero--live .une-hero__cta { min-width: 190px; background: var(--jaune); color: var(--ink); text-shadow: none; }
+.une-autres { display: flex; flex-direction: column; gap: 10px; flex: none; }
+.une-autres[hidden] { display: none; }
+
+/* Le ticket d'une table : où, avec qui, « Rejoindre » */
+.tablee { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 3px solid var(--ink); border-radius: 16px; background: #fff; color: var(--ink); box-shadow: 4px 5px 0 var(--ink); }
+.tablee__t { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.tablee__t > b { max-width: 100%; font: 400 22px/1 var(--fx); letter-spacing: .03em; padding-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tablee__t > small { font: 700 12px/1.25 var(--text); color: var(--ink-2); }
+.tablee__go { flex: none; min-height: 48px; padding: 3px 14px 0; border: 3px solid var(--ink); border-radius: 14px; background: var(--turq); color: var(--ink); box-shadow: 0 4px 0 var(--ink); font: 400 21px/1 var(--fx); letter-spacing: .04em; cursor: pointer; transition: transform .08s, box-shadow .08s; }
+.tablee__go:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
+.tablee__m { max-width: 100%; }
+.tabbar__btn[aria-current='page'] > .tabbar__dot { display: none; }
+.deja { display: flex; flex-direction: column; gap: 10px; margin-bottom: 2px; }
+.deja-page { align-items: center; justify-content: center; gap: 14px; text-align: center; }
+.deja-page__t { margin: 0; font: 400 44px/.95 var(--fx); letter-spacing: .02em; color: #fff; text-shadow: var(--stroke-3), 5px 6px 0 var(--ink); rotate: -2deg; }
+.deja-page > .t-body { margin: 0; color: var(--ink); text-wrap: balance; }
+.deja-page__l { align-self: stretch; display: flex; flex-direction: column; gap: 12px; margin: 4px 0 8px; text-align: left; }
+.deja-page > .link-btn { color: var(--ink); }
+.deux-liens { display: flex; justify-content: center; gap: 26px; }
+
+/* Les Rebondissements, sur la une, tant qu'on n'y a pas goûté */
+.une-rb { position: relative; flex: none; }
+.une-rb[hidden] { display: none; }
+.une-rb__go { width: 100%; display: flex; align-items: center; gap: 14px; padding: 12px 34px 12px 14px; border: 3px solid var(--ink); border-radius: 18px; background: var(--nuit); color: #fff; box-shadow: 4px 5px 0 var(--ink); text-align: left; cursor: pointer; transition: transform .08s, box-shadow .08s; }
+.une-rb__go:active { transform: translate(3px, 4px); box-shadow: 1px 1px 0 var(--ink); }
+.une-rb__c { flex: none; display: flex; padding: 4px 0 4px 4px; }
+.une-rb__c > .rb-mini { width: 36px; height: 51px; border-width: 2.5px; border-radius: 7px; box-shadow: none; rotate: -9deg; }
+.une-rb__c > .rb-mini + .rb-mini { margin-left: -15px; rotate: 0deg; translate: 0 -3px; }
+.une-rb__c > .rb-mini:last-child { rotate: 9deg; translate: 0 0; }
+.une-rb__t { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.une-rb__t > b { font: 400 25px/1 var(--fx); letter-spacing: .03em; color: var(--jaune); }
+.une-rb__t > small { font: 700 12.5px/1.3 var(--text); }
+.une-rb__x { position: absolute; right: 2px; top: 2px; width: 44px; height: 44px; border: none; background: none; color: #fff; font: 800 20px/1 var(--text); cursor: pointer; }
+
+/* Avec qui : des amis, un album, des robots */
+.qui { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 3px 4px 0; }
+.qui__b { max-width: 100%; display: flex; align-items: center; gap: 7px; min-height: 44px; padding: 2px 13px 0; border: 3px solid var(--ink); border-radius: 14px; background: #fff; color: var(--ink); box-shadow: 0 4px 0 var(--ink); font: 900 14px/1.1 var(--text); cursor: pointer; transition: transform .08s, box-shadow .08s; }
+.qui__b:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
+.qui__b[aria-checked='true'] { background: var(--jaune); }
+.qui__duo { display: flex; margin: -2px 0 0 -4px; }
+.qui__duo > .avatar + .avatar { margin-left: -8px; }
+.qui__note { font: 600 12.5px/1.35 var(--text); color: var(--ink-2); text-wrap: pretty; }
+.une-gos[hidden] { display: none; }
+
+/* ---- Le mode : deux grandes cartes ---- */
+.modes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; flex: none; padding: 4px 3px 5px 0; }
+.mode { position: relative; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 8px 11px; border: 3px solid var(--ink); border-radius: 18px; background: #fff; color: var(--ink); box-shadow: 0 5px 0 var(--ink); text-align: center; cursor: pointer; transition: transform .08s, box-shadow .08s, background .15s; }
+.mode:not(:disabled):active { transform: translateY(4px); box-shadow: 0 1px 0 var(--ink); }
+.mode:disabled { cursor: default; }
+.mode[aria-checked='false']:disabled { opacity: .5; }
+.mode[aria-checked='true'] { background: var(--jaune); }
+.mode--rebond[aria-checked='true'] { background: var(--nuit); color: #fff; }
+.mode > b { font: 400 22px/1 var(--fx); letter-spacing: .02em; white-space: nowrap; }
+.mode--rebond > b { font-size: 21px; letter-spacing: 0; }
+.mode--rebond[aria-checked='true'] > b { color: var(--jaune); }
+.mode > small { font: 700 11.5px/1.28 var(--text); text-wrap: balance; }
+.mode__ok { position: absolute; right: -7px; top: -9px; width: 30px; height: 30px; box-sizing: border-box; border: 3px solid var(--ink); border-radius: 50%; background: var(--turq); color: var(--ink); display: grid; place-items: center; scale: 0; transition: scale .22s cubic-bezier(.3, 1.6, .5, 1); }
+.mode[aria-checked='true'] > .mode__ok { scale: 1; }
+/* L'éventail de trois cartes qui dit le mode */
+.mode-fan { position: relative; flex: none; display: block; width: calc(var(--w) * 2); height: calc(var(--w) * 1.42); }
+.mode-fan > i { position: absolute; left: 50%; top: 4%; width: calc(var(--w) * .8); height: calc(var(--w) * 1.15); margin-left: calc(var(--w) * -.4); transform: translateX(calc(var(--k) * var(--w) * .42)) rotate(var(--r)); transform-origin: 50% 100%; }
+.mode-fan .pcard { position: absolute; left: 0; top: 0; width: 92px; height: 132px; transform: scale(calc(var(--w) / 115px)); transform-origin: 0 0; box-shadow: none; }
+.mode-fan .rb-mini { width: 100%; height: 100%; border-width: calc(var(--w) * .045); border-radius: calc(var(--w) * .14); box-shadow: none; }
+
+/* La feuille « On joue comment ? » */
+.sheet--mode { max-height: 92dvh; }
+.mode-corps { display: flex; flex-direction: column; gap: 10px; margin-right: -6px; padding-right: 6px; }
+.mode-corps > * { flex: none; }
+.mode-corps > .rb-voir { margin: -2px 0 0; min-height: 30px; }
+.maison { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.maison > b { flex: none; font: 400 22px/1 var(--fx); letter-spacing: .02em; padding-top: 3px; white-space: nowrap; }
+.maison__n { flex: 1; white-space: nowrap; font: 800 12px/1 var(--text); color: var(--ink-2); }
+.maison__de { flex: none; display: flex; align-items: center; gap: 6px; min-height: 42px; padding: 0 10px; border: 3px solid var(--ink); border-radius: 13px; background: #ff8fc4; color: var(--ink); box-shadow: 0 4px 0 var(--ink); font: 900 13px/1 var(--text); cursor: pointer; }
+.maison__de[hidden] { display: none; }
+.maison__de:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
+.maison__de:active svg { rotate: 90deg; }
+.maison__s { margin-top: -6px; font: 600 12.5px/1.3 var(--text); color: var(--ink-2); }
+.maison__l { display: flex; flex-direction: column; gap: 7px; }
+.maison__t { margin-top: 5px; }
+.variant--on { background: var(--jaune); }
+
+/* ---- Le ticket du mode : sur l'affiche, dans l'album, à la création ---- */
+.ticket { position: relative; display: flex; align-items: center; gap: 10px; min-height: 58px; padding: 5px 12px 5px 8px; box-sizing: border-box; border: 3px solid var(--ink); border-radius: 16px; background: #fff; color: var(--ink); box-shadow: 0 5px 0 var(--ink); text-align: left; cursor: pointer; transition: transform .08s, box-shadow .08s; }
+.ticket[hidden] { display: none; }
+.ticket:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--ink); }
+.ticket__pic { flex: none; width: 66px; display: grid; place-items: center; }
+.ticket__t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ticket__k { font: 900 9px/1 var(--text); letter-spacing: .09em; text-transform: uppercase; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ticket__t > b { font: 400 23px/1 var(--fx); letter-spacing: .03em; padding-top: 1px; white-space: nowrap; }
+.ticket__t > small { font: 700 11.5px/1.15 var(--text); color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ticket__go { flex: none; padding: 8px 10px 7px; border-radius: 9px; background: var(--ink); color: #fff; font: 900 12px/1 var(--text); }
+.ticket--rebond { background: var(--nuit); color: #fff; }
+.ticket--rebond .ticket__t > b { color: var(--jaune); }
+.ticket--rebond .ticket__k, .ticket--rebond .ticket__t > small { color: #fff; }
+.ticket--rebond .ticket__go { background: var(--jaune); color: var(--ink); }
+.aff > .ticket { align-self: center; width: 358px; flex: none; margin-bottom: 13px; }
+.album > .ticket { flex: none; margin: 8px 18px 13px; }
+.new-league > .ticket { flex: none; }
+.is-wide .new-league > .ticket { grid-area: rules; align-self: start; }
+
+/* ---- L'affiche : un grand bouton, deux petits ---- */
+.aff-go--appel { background: var(--turq); color: var(--ink); text-shadow: none; font-size: 30px; }
+.aff-minis { display: flex; justify-content: center; gap: 10px; flex: none; min-height: 44px; margin-top: 14px; }
+.aff-minis > .aff-mini { margin: 0; }
+.aff-minis > .aff-mini[hidden], .aff-recit[hidden] { display: none; }
+.aff-autre { align-self: center; flex: none; width: 358px; box-sizing: border-box; display: flex; align-items: center; gap: 9px; margin-top: 8px; padding: 5px 10px 5px 8px; border: 3px solid var(--ink); border-radius: 14px; background: var(--rouge); color: var(--ink); box-shadow: 4px 5px 0 var(--ink); text-align: left; cursor: pointer; animation: tocIn .3s ease-out both; }
+.aff-autre[hidden] { display: none; }
+.aff-autre > .avatar { flex: none; }
+.aff-autre > span:not(.avatar) { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.aff-autre b { font: 400 22px/1 var(--fx); letter-spacing: .02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-top: 2px; }
+.aff-autre small { font: 800 11.5px/1 var(--text); }
+.aff-autre em { flex: none; padding: 10px 11px 8px; border: 2.5px solid var(--ink); border-radius: 10px; background: #fff; font: 900 12.5px/1 var(--text); }
+
+/* Le bandeau d'une table, sur les autres rubriques */
+.invite-banner--table { gap: 10px; padding: 8px 6px 8px 8px; }
+.invite-banner--table > span small { display: block; margin-top: 2px; font: 700 12px/1.1 var(--text); color: var(--ink-2); }
+.invite-banner--table > .btn--text { width: 40px; min-width: 40px; padding: 0; }
+.friend__status--table { color: #0b7f68; }
+
+/* Entre deux parties : le mode de la revanche */
+.victory__mode { align-self: stretch; flex: none; min-height: 40px; display: flex; align-items: center; justify-content: center; gap: 9px; margin-top: 5px; padding: 0 8px; border: none; background: none; color: #fff; font: 700 13.5px/1.2 var(--text); cursor: pointer; }
+.victory__mode b { font: 400 18px/1 var(--fx); letter-spacing: .03em; }
+.victory__mode em { padding: 6px 9px 5px; border: 2.5px solid var(--ink); border-radius: 9px; background: #fff; color: var(--ink); font: 900 12px/1 var(--text); }
+
+/* Pliants : la table ouverte, en tête du sommaire */
+.une2__suite--live { border-color: var(--ink); background: #fff; }
+.une2__suite--live .une2__mini { background: var(--rouge); }
+.une2__suite--live .une2__mini > .avatar { margin: auto; }
+.livre__page .ticket { flex: none; }
+.livre__page .aff-minis { margin-top: 10px; }
+@media (prefers-reduced-motion: reduce) { .direct, .places__libre, .une-hero--live .une-hero__star, .une-hero--live .une-hero__bg, .aff-autre { animation: none; } }

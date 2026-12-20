@@ -27,7 +27,8 @@ import { etincelles } from '../board/etincelles';
 import * as Rb from '../board/rebonds';
 import { carteRebond, chargerRebonds, dosRebond, familleDe, miniRebond, raison } from '../kit/rebond';
 import { choix, ecrire, lire } from '../kit/recette';
-import { openRulesSheet } from './rules';
+import { openModeSheet, openRulesSheet } from './rules';
+import { houseRules, modeName } from '../../app/modes';
 import { music, musicTension, sfx, soundSettings } from '../sound';
 import { type Haptic, canTick, haptic, tickUnder } from '../haptics';
 import { type MascotMood, mascot } from '../mascot';
@@ -68,7 +69,8 @@ const BILLES_DE = { coral: 'rouges', blue: 'bleues', yellow: 'jaunes', teal: 'tu
 /** Trous de la maison, du bout du bras vers le centre */
 const HOME_HOLES = ['1er trou', '2e trou', '3e trou', 'fond'];
 
-export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HTMLElement; cleanup: () => void } {
+/** onRebuild : la revanche change de mode, l'écran est à refaire (le décor des Rebondissements se pose à la construction). */
+export function gameScreen(src: GameSource, o: { onQuit: () => void; onRebuild?: () => void }): { el: HTMLElement; cleanup: () => void } {
   const N = src.state.n as 4 | 6;
   // Écran de table (tablette, sans place) : le plateau seul, vu depuis la place 0, sans main ni « à toi ».
   const watching = src.mySeat < 0;
@@ -515,7 +517,32 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
   const setTheme = (col: string) => { const avant = fond(col); themeBefore ??= avant; };
   /** Revanche en ligne : le bouton et qui est d'accord, mis à jour à chaque changement dans la salle. */
   let rematchUi: { btn: HTMLButtonElement; who: HTMLElement } | null = null;
+  /** Entre deux parties : ce qu'on joue ensuite, et « Changer » pour celui qui choisit (l'hôte en ligne). */
+  let modeUi: HTMLButtonElement | null = null;
+  const renderMode = () => {
+    const r = src.nextRules?.();
+    if (!modeUi || !r) return;
+    const n = houseRules(r.variants).length;
+    modeUi.replaceChildren(h('span', null, 'On rejoue en ', h('b', null, modeName(r.variants)), n ? ` + ${n} règle${n > 1 ? 's' : ''} maison` : ''), h('em', null, r.mine ? 'Changer' : 'Voir'));
+  };
+  const modeBtn = () => {
+    if (watching || src.initiation || !src.nextRules) return null;
+    modeUi = h('button', { class: 'victory__mode', type: 'button', onclick: () => {
+      const r = src.nextRules!();
+      openModeSheet(r.variants, r.mine, (v) => { src.setNextRules?.(v); renderMode(); }, r.host || undefined);
+    } });
+    renderMode();
+    return modeUi;
+  };
+  /** « Revanche ! » : celui qui choisit les règles les revoit d'abord (celles d'avant sont déjà cochées) ; les autres disent juste oui. */
+  const askRematch = (go: () => void) => {
+    const r = src.nextRules?.();
+    if (!r?.mine || src.initiation) return go();
+    openModeSheet(r.variants, true, (v) => { src.setNextRules?.(v); renderMode(); go(); }, undefined,
+      { title: 'La revanche', text: 'Mêmes règles, ou on change ?', ok: 'C’est parti !' });
+  };
   const renderRematch = () => {
+    renderMode();
     if (!rematchUi || !src.rematchVotes) return;
     const votes: RematchVote[] = src.rematchVotes(), ok = votes.filter((x) => x.ok).length, mine = votes.find((x) => x.me)?.ok;
     // Libellés courts : le bouton partage sa ligne avec « Partager ». Qui est d'accord est écrit juste dessous.
@@ -531,6 +558,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
   let lastEnd: { st: GameState; won: boolean } | null = null;
   const closeVictory = () => {
     rematchUi = null;
+    modeUi = null;
     finVue?.disconnect();
     closeEndChat();
     victoryEl?.remove();
@@ -2456,7 +2484,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
   const offRoom = src.onRoom?.(() => { if (!disposed) render(); });
 
   const rematchBox = () => {
-    const btn = button('Revanche !', 'yellow', () => src.voteRematch?.(), { size: 'md', block: true }) as HTMLButtonElement;
+    const btn = button('Revanche !', 'yellow', () => askRematch(() => src.voteRematch?.()), { size: 'md', block: true }) as HTMLButtonElement;
     const who = h('div', { class: 'victory__votes', 'aria-live': 'polite' });
     rematchUi = { btn, who };
     return h('div', { class: 'victory__rematch' }, btn, who);
@@ -3989,7 +4017,9 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     render();
     src.settled();
   };
+  const avecRebond = !!src.state.rebond;
   const unsub = src.subscribe((prev, reset) => {
+    if (reset && !!src.state.rebond !== avecRebond && o.onRebuild) return o.onRebuild();
     queue.push({ prev, next: src.state, reset });
     void pump();
   });
@@ -4134,7 +4164,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
       title: won || watching ? 'Victoire !' : 'Défaite…',
       duo: [actor(t, 'joie'), actor(t + N / 2, 'joie')],
       // Partie d'album : son épisode et son nom ; sinon, l'équipe gagnante.
-      kicker: src.album ? `${src.album.episode ? `Épisode ${src.album.episode}` : 'Album'} · ${src.album.title}` : `Équipe ${TEAM_NAMES[t]} · ${nameOf(t)} et ${nameOf(t + N / 2)}`,
+      kicker: src.album ? `${src.album.episode ? `Épisode ${src.album.episode}` : 'Bande'} · ${src.album.title}` : `Équipe ${TEAM_NAMES[t]} · ${nameOf(t)} et ${nameOf(t + N / 2)}`,
       story, cases,
       fin: { cap: sameHero ? '…et rentre sa dernière bille.' : `…et ${nameOf(last)} rentre la dernière bille.`, color: SEAT_COLORS[N][last], toc: won || watching ? 'vainqueur' : 'surpris' },
       foot: `${homes.join(' · ')} · ${boums} BOUM`,
@@ -4164,7 +4194,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
     const rematch = watching ? button('Fermer', 'white', closeVictory, { size: 'md', block: true })
       // En ligne, la revanche part quand tout le monde a dit oui.
       : src.voteRematch ? rematchBox()
-        : h('div', { class: 'victory__rematch' }, button('Revanche !', 'primary', () => { closeVictory(); src.rematch(); }, { size: 'md', block: true }));
+        : h('div', { class: 'victory__rematch' }, button('Revanche !', 'primary', () => askRematch(() => { closeVictory(); src.rematch(); }), { size: 'md', block: true }));
     // Sur la double page, « Revanche ! » est le grand bouton rouge, comme « Jouer ! ».
     rematchUi?.btn.classList.replace('btn--yellow', 'btn--primary');
     const table = h('div', { class: 'pv__table' }, h('span', { class: 'pv__tag' }, 'La table, après la partie'));
@@ -4182,6 +4212,7 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
         watching ? null : h('div', { class: 'pv__duo' },
           highlights.length ? h('button', { class: 'pv__btn', type: 'button', onclick: () => replayHighlights(st, won) }, 'Les moments forts') : null,
           shareBtn),
+        modeBtn(),
         rematch,
         watching ? null : h('button', { class: 'pv__retour', type: 'button', onclick: () => { closeVictory(); o.onQuit(); } }, 'Retour à la une')));
     victoryEl = h('div', { class: 'victory pv' + (p.won ? '' : ' pv--perdu'), role: 'dialog', 'aria-label': p.won ? 'Victoire' : 'Partie perdue', 'data-tenue': fold, 'data-forme': foldShape },
@@ -4228,8 +4259,9 @@ export function gameScreen(src: GameSource, o: { onQuit: () => void }): { el: HT
         watching ? button('Fermer', 'white', closeVictory, { size: 'md', block: true })
           // En ligne, la revanche part quand tout le monde a dit oui.
           : src.voteRematch ? rematchBox()
-            : button('Revanche !', 'yellow', () => { closeVictory(); src.rematch(); }, { size: 'md', block: true }),
+            : button('Revanche !', 'yellow', () => askRematch(() => { closeVictory(); src.rematch(); }), { size: 'md', block: true }),
         watching ? null : shareBtn),
+      modeBtn(),
       // Après la partie, on continue de discuter avec la table.
       src.chat && !watching ? endBar : null,
       watching ? null : h('div', { class: 'victory__links' },

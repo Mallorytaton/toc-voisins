@@ -167,21 +167,33 @@ export type Tab = 'home' | 'friends' | 'albums' | 'shop';
 
 const TABS: { id: Tab; label: string; path: string; d: string }[] = [
   { id: 'home', label: 'La une', path: ROUTES.home, d: 'M13.5 2 L4.5 13.5 h6 l-1 8.5 L19.5 10 h-6 Z' },
-  { id: 'friends', label: 'Ta bande', path: ROUTES.friends, d: 'M12.600 8 a3.600 3.600 0 1 1 -7.200 0 a3.600 3.600 0 1 1 7.200 0 M2.500 20 c0 -4 3 -6.500 6.500 -6.500 s6.500 2.500 6.500 6.500 M20.300 9.500 a2.800 2.800 0 1 1 -5.600 0 a2.800 2.800 0 1 1 5.600 0 M17 13.800 c2.800 0 4.800 2 4.800 5.700' },
-  { id: 'albums', label: 'Albums', path: ROUTES.albums, d: 'M5 5.5 A2 2 0 0 1 7 3.5 h12 v14 H7 a2 2 0 0 0 -2 2 Z M5 19.5 a2 2 0 0 0 2 2 h12 v-4 M9.5 8 h5.500' },
+  { id: 'friends', label: 'Amis', path: ROUTES.friends, d: 'M12.600 8 a3.600 3.600 0 1 1 -7.200 0 a3.600 3.600 0 1 1 7.200 0 M2.500 20 c0 -4 3 -6.500 6.500 -6.500 s6.500 2.500 6.500 6.500 M20.300 9.500 a2.800 2.800 0 1 1 -5.600 0 a2.800 2.800 0 1 1 5.600 0 M17 13.800 c2.800 0 4.800 2 4.800 5.700' },
+  { id: 'albums', label: 'Bandes', path: ROUTES.albums, d: 'M5 5.5 A2 2 0 0 1 7 3.5 h12 v14 H7 a2 2 0 0 0 -2 2 Z M5 19.5 a2 2 0 0 0 2 2 h12 v-4 M9.5 8 h5.500' },
   { id: 'shop', label: 'Kiosque', path: ROUTES.shop, d: 'M5 8.5 h14 l-1 12 H6 Z M9 8.5 V7 a3 3 0 0 1 6 0 v1.500' },
 ];
 
+/** Pastilles communes à tous les écrans (ex. une table ouverte : La une), mises à jour en direct sur ceux déjà affichés. */
+const shared: Partial<Record<Tab, number>> = {};
+const dotOf = (cls: string, n: number) => (n ? h('span', { class: cls }, String(n)) : null);
+export function setTabDot(tab: Tab, n: number) {
+  if ((shared[tab] ?? 0) === n) return;
+  shared[tab] = n;
+  for (const [bar, cls] of [['.tabbar', 'tabbar__dot'], ['.signets', 'signet__dot']])
+    for (const b of document.querySelectorAll(`${bar} [data-tab="${tab}"]`)) { b.querySelector('.' + cls)?.remove(); const d = dotOf(cls, n); if (d) b.append(d); }
+}
+export const tabDots = (dots: Partial<Record<Tab, number>>): Partial<Record<Tab, number>> => ({ ...shared, ...dots });
+
 /** Barre d'onglets flottante. `dots` : pastille de nouveautés sur une rubrique (ex. une partie qui t'attend). */
 export function tabbar(current: Tab, dots: Partial<Record<Tab, number>> = {}): HTMLElement {
+  const all = tabDots(dots);
   return h('nav', { class: 'tabbar', 'aria-label': 'Navigation' },
     TABS.map((t) => {
       const ic = icon(t.d, 23, 2.4);
       ic.className = 'tabbar__icon';
       return h('button', {
-        class: 'tabbar__btn', type: 'button', 'aria-current': t.id === current ? 'page' : undefined,
+        class: 'tabbar__btn', type: 'button', 'data-tab': t.id, 'aria-current': t.id === current ? 'page' : undefined,
         onclick: () => go(t.path),
-      }, ic, t.label, dots[t.id] ? h('span', { class: 'tabbar__dot' }, String(dots[t.id])) : null);
+      }, ic, t.label, dotOf('tabbar__dot', all[t.id] ?? 0));
     }),
   );
 }
